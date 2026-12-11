@@ -381,6 +381,7 @@ void Settings::parse(const std::string& text) {
         else if (key == "judgement_counts") showJudgementCounts = value == "1";
         else if (key == "health_with_no_fail") showHealthWhenNoFail = value == "1";
         else if (key == "buttons_click") buttonsClick = value == "1";
+        else if (key == "pad_cursor") padCursor = value == "1";
         else if (key == "perf_overlay") perfOverlay = value == "1";
         else if (key == "mods") mods = static_cast<uint32_t>(std::strtoul(value.c_str(), nullptr, 10));
         else if (key == "last_song") lastSong = value;
@@ -404,6 +405,7 @@ std::string Settings::serialize() const {
     out += std::string("judgement_counts=") + (showJudgementCounts ? "1" : "0") + "\n";
     out += std::string("health_with_no_fail=") + (showHealthWhenNoFail ? "1" : "0") + "\n";
     out += std::string("buttons_click=") + (buttonsClick ? "1" : "0") + "\n";
+    out += std::string("pad_cursor=") + (padCursor ? "1" : "0") + "\n";
     out += std::string("perf_overlay=") + (perfOverlay ? "1" : "0") + "\n";
     out += "last_song=" + lastSong + "\n";
     return out;

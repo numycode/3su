@@ -85,6 +85,7 @@ struct Settings {
     bool showHealthWhenNoFail = true; // lazer: ShowHealthDisplayWhenCantFail
     // Input.
     bool buttonsClick = true;          // face buttons/D-pad/L/R click while the stylus touches
+    bool padCursor = false;            // aim with the circle pad, click with buttons (no stylus needed)
     // Debug.
     bool perfOverlay = false;          // frame times, vertex use, audio underruns
 

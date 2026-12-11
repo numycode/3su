@@ -114,6 +114,10 @@ private:
     int lastCombo_ = 0;
     double comboPulse_ = -1e9;
     float bgDim_ = 0.7f;
+    core::Vec2 padCursor_;   // circle pad cursor, osu!px
+    int padHeld_ = 0;        // click buttons held in circle pad cursor mode
+    u64 padTick_ = 0;
+    bool stylusDown_ = false;
     size_t soundedResults_ = 0; // results already given their hit sounds
     int soundCombo_ = 0;
 };
@@ -127,6 +131,7 @@ public:
 private:
     int cursor_ = 0;
     int dragging_ = -1;
+    float scroll_ = 0.0f; // list scroll in pixels, follows the cursor
 };
 
 class ResultsScreen {

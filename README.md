@@ -67,8 +67,8 @@ for sound sets with their own licences.
 
 | Where | Input | Action |
 | --- | --- | --- |
-| Song select | D-pad up/down | Previous/next difficulty |
-| Song select | D-pad left/right | Previous/next song |
+| Song select | D-pad or circle pad up/down | Previous/next difficulty |
+| Song select | D-pad or circle pad left/right | Previous/next song |
 | Song select | A or touch Play | Play |
 | Song select | X or touch Mods | Mod select (A/touch toggles, Y resets, B closes) |
 | Song select | Y | Toggle Autoplay |
@@ -77,6 +77,8 @@ for sound sets with their own licences.
 | Song select | START | Exit |
 | Playing | Stylus | Tap circles, follow sliders, spin spinners |
 | Playing | Any face button, D-pad, L or R while the stylus touches | Extra click at the stylus position (for streams) |
+| Playing (Circle pad cursor on) | Circle pad / C-stick | Move the cursor |
+| Playing (Circle pad cursor on) | A, B, X, Y, L, R, D-pad | Click; hold through sliders |
 | Playing | SELECT | Skip the intro |
 | Playing | START | Pause (Continue, Retry, Quit) |
 | Results | X / B | Retry / Back |

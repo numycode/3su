@@ -633,6 +633,7 @@ void testSettings() {
     a.showJudgementCounts = false;
     a.showHealthWhenNoFail = false;
     a.buttonsClick = false;
+    a.padCursor = true;
     platform::Settings b;
     b.parse(a.serialize());
     CHECK(b.audioOffsetMs == -35);
@@ -642,6 +643,7 @@ void testSettings() {
     CHECK(b.lastSong == a.lastSong);
     CHECK(b.playfieldScalePercent == 60);
     CHECK(!b.showHitErrorMeter && !b.showJudgementCounts && !b.showHealthWhenNoFail && !b.buttonsClick);
+    CHECK(b.padCursor && !platform::Settings{}.padCursor);
     platform::Settings c;
     c.parse("audio_offset_ms=9999\r\nplayfield_scale=10\nunknown=1\nmusic_volume=7\n");
     CHECK(c.audioOffsetMs == 300);

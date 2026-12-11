@@ -30,6 +30,7 @@ enum ItemId {
     kJudgementCounts,
     kHealthNoFail,
     kButtonsClick,
+    kPadCursor,
     kPerfOverlay,
     kBack,
     kItemCount
@@ -50,6 +51,10 @@ const Item kItems[kItemCount] = {
     {"Gameplay", "Judgement counter", "Show Great/Ok/Meh/Miss counts on the top screen.", Kind::Toggle},
     {"Gameplay", "Health bar with No Fail", "Keep showing the health bar when you cannot fail.", Kind::Toggle},
     {"Input", "Buttons click", "Face buttons, D-pad, L and R click at the stylus position while you touch the screen.",
+     Kind::Toggle},
+    {"Input", "Circle pad cursor",
+     "Play without a stylus: the circle pad (and the C-stick on New models) moves the cursor, and A, B, X, Y, L, R or "
+     "the D-pad click. Hold a button through sliders. The stylus still works.",
      Kind::Toggle},
     {"Debug", "Performance overlay",
      "Show CPU and GPU frame times, drawing load, audio underruns and clock drift. Useful when testing on an Old 3DS.",
@@ -72,6 +77,7 @@ bool toggleValue(const platform::Settings& s, int id) {
     case kJudgementCounts: return s.showJudgementCounts;
     case kHealthNoFail: return s.showHealthWhenNoFail;
     case kButtonsClick: return s.buttonsClick;
+    case kPadCursor: return s.padCursor;
     case kPerfOverlay: return s.perfOverlay;
     default: return false;
     }
@@ -83,6 +89,7 @@ void flip(platform::Settings& s, int id) {
     case kJudgementCounts: s.showJudgementCounts = !s.showJudgementCounts; break;
     case kHealthNoFail: s.showHealthWhenNoFail = !s.showHealthWhenNoFail; break;
     case kButtonsClick: s.buttonsClick = !s.buttonsClick; break;
+    case kPadCursor: s.padCursor = !s.padCursor; break;
     case kPerfOverlay: s.perfOverlay = !s.perfOverlay; break;
     default: break;
     }
@@ -132,7 +139,11 @@ constexpr float kSliderX = 170.0f, kSliderW = 100.0f;
 
 } // namespace
 
-void SettingsScreen::enter(AppContext&) { cursor_ = 0; dragging_ = -1; }
+void SettingsScreen::enter(AppContext&) {
+    cursor_ = 0;
+    dragging_ = -1;
+    scroll_ = 0.0f;
+}
 
 ScreenId SettingsScreen::update(AppContext& ctx, const FrameInput& in) {
     auto& s = ctx.settings;
@@ -157,9 +168,14 @@ ScreenId SettingsScreen::update(AppContext& ctx, const FrameInput& in) {
     }
 
     // Touch: tap a row to select it; tap toggles; drag sliders.
+    // Keep the highlighted row on screen when the list is taller than it.
+    float listEnd = rowY(kItemCount - 1) + kRowH + kListTop;
+    float target = std::clamp(rowY(cursor_) + kRowH / 2 - kScreenHeight / 2, 0.0f, std::max(0.0f, listEnd - kScreenHeight));
+    scroll_ += (target - scroll_) * 0.3f;
+
     if (in.touch.down) {
         for (int i = 0; i < kItemCount; ++i) {
-            float y = rowY(i);
+            float y = rowY(i) - scroll_;
             if (in.touch.y < y || in.touch.y > y + kRowH - 2) continue;
             cursor_ = i;
             if (kItems[i].kind == Kind::Toggle) {
@@ -236,7 +252,8 @@ void SettingsScreen::draw(AppContext& ctx) {
     const char* lastSection = "";
     for (int i = 0; i < kItemCount; ++i) {
         const Item& it = kItems[i];
-        float y = rowY(i);
+        float y = rowY(i) - scroll_;
+        if (y > kScreenHeight || y + kRowH < 0) continue;
         bool sel = i == cursor_;
         if (std::string(it.section) != lastSection && it.section[0]) lastSection = it.section;
         roundRect(6, y, 308, kRowH - 2, 6, sel ? theme::surfaceHigh : theme::surface);

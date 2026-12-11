@@ -146,6 +146,10 @@ void PlayScreen::restart(AppContext& ctx) {
     soundedResults_ = 0;
     soundCombo_ = 0;
     cursorVisible_ = false;
+    padCursor_ = {core::kPlayfieldWidth / 2.0f, core::kPlayfieldHeight / 2.0f};
+    padHeld_ = 0;
+    padTick_ = 0;
+    stylusDown_ = false;
 
     const auto& d = game_.difficulty();
     startTime_ = std::min({0.0, map_.firstObjectTime() - d.preempt - 1000.0, -static_cast<double>(map_.audioLeadIn)});
@@ -242,25 +246,80 @@ void PlayScreen::togglePause(AppContext& ctx, bool pause) {
     }
 }
 
+// Circle pad cursor: the stick sets the cursor's speed (with a dead zone
+// and a curve for fine aim near the centre); the C-stick on New models adds
+// to it. Returns the movement in osu!px for `ms` milliseconds.
+core::Vec2 padVelocityStep(double ms) {
+    circlePosition cp{}, cs{};
+    hidCircleRead(&cp);
+    hidCstickRead(&cs);
+    float x = (cp.dx + cs.dx) / 150.0f, y = -(cp.dy + cs.dy) / 150.0f;
+    float len = std::sqrt(x * x + y * y);
+    constexpr float kDead = 0.15f, kMaxSpeed = 1100.0f; // osu!px per second at full tilt
+    if (len < kDead) return {0, 0};
+    float k = std::min(1.0f, (len - kDead) / (1.0f - kDead));
+    float speed = kMaxSpeed * k * k * (0.6f + 0.4f * k) / len;
+    return {static_cast<float>(x * speed * ms / 1000.0), static_cast<float>(y * speed * ms / 1000.0)};
+}
+
 void PlayScreen::feedInputs(AppContext& ctx) {
     raw_.clear();
     ctx.input.drain(raw_);
+    const bool pad = ctx.settings.padCursor && !autoplay_;
+    if (pad) {
+        u64 tick = svcGetSystemTick();
+        double ms = padTick_ ? std::min(50.0, (tick - padTick_) / static_cast<double>(CPU_TICKS_PER_MSEC)) : 0.0;
+        padTick_ = tick;
+        core::Vec2 d = padVelocityStep(ms);
+        padCursor_.x = std::clamp(padCursor_.x + d.x, -32.0f, core::kPlayfieldWidth + 32.0f);
+        padCursor_.y = std::clamp(padCursor_.y + d.y, -32.0f, core::kPlayfieldHeight + 32.0f);
+    }
     for (const auto& r : raw_) {
         core::GameInput in;
         in.time = gameTimeAt(r.tick, ctx);
         in.pos = toOsu(r.x, r.y);
         switch (r.kind) {
-        case platform::RawInput::Kind::PenDown: in.kind = core::GameInput::Kind::PenDown; break;
+        case platform::RawInput::Kind::PenDown:
+            in.kind = core::GameInput::Kind::PenDown;
+            stylusDown_ = true;
+            break;
         case platform::RawInput::Kind::PenMove: in.kind = core::GameInput::Kind::PenMove; break;
-        case platform::RawInput::Kind::PenUp: in.kind = core::GameInput::Kind::PenUp; break;
+        case platform::RawInput::Kind::PenUp:
+            in.kind = core::GameInput::Kind::PenUp;
+            stylusDown_ = false;
+            if (pad) {
+                padCursor_ = game_.penPos(); // carry on from where the stylus left
+                if (padHeld_ > 0) in.kind = core::GameInput::Kind::PenMove; // a held button keeps the press
+            }
+            break;
         case platform::RawInput::Kind::ButtonDown:
+            if (pad && !stylusDown_) {
+                // First held button presses at the cursor; more buttons are extra clicks.
+                in.pos = padCursor_;
+                in.kind = padHeld_++ == 0 ? core::GameInput::Kind::PenDown : core::GameInput::Kind::ButtonDown;
+                break;
+            }
             if (!ctx.settings.buttonsClick) continue;
             in.kind = core::GameInput::Kind::ButtonDown;
             break;
-        case platform::RawInput::Kind::ButtonUp: in.kind = core::GameInput::Kind::ButtonUp; break;
+        case platform::RawInput::Kind::ButtonUp:
+            in.kind = core::GameInput::Kind::ButtonUp;
+            if (pad && padHeld_ > 0 && --padHeld_ == 0 && !stylusDown_) {
+                in.pos = padCursor_;
+                in.kind = core::GameInput::Kind::PenUp;
+            }
+            break;
         }
         if (!autoplay_) game_.handle(in);
     }
+    if (pad && !stylusDown_ && padHeld_ > 0) {
+        core::GameInput move;
+        move.kind = core::GameInput::Kind::PenMove;
+        move.time = now_;
+        move.pos = padCursor_;
+        game_.handle(move);
+    }
+    if (pad && stylusDown_) padCursor_ = game_.penPos();
     if (autoplay_) {
         while (autoIndex_ < autoInputs_.size() && autoInputs_[autoIndex_].time <= now_) {
             const auto& in = autoInputs_[autoIndex_++];
@@ -268,6 +327,9 @@ void PlayScreen::feedInputs(AppContext& ctx) {
             cursor_ = in.pos;
         }
         cursorVisible_ = true;
+    } else if (pad) {
+        cursorVisible_ = true;
+        cursor_ = stylusDown_ ? game_.penPos() : padCursor_;
     } else {
         cursorVisible_ = game_.penDown();
         cursor_ = game_.penPos();
