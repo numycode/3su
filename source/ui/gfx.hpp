@@ -8,6 +8,12 @@
 
 namespace ui {
 
+// Menu directions: D-pad, circle pad, and the C-stick on New models.
+constexpr u32 kMenuUp = KEY_UP | KEY_CSTICK_UP;
+constexpr u32 kMenuDown = KEY_DOWN | KEY_CSTICK_DOWN;
+constexpr u32 kMenuLeft = KEY_LEFT | KEY_CSTICK_LEFT;
+constexpr u32 kMenuRight = KEY_RIGHT | KEY_CSTICK_RIGHT;
+
 constexpr float kTopWidth = 400.0f;
 constexpr float kBottomWidth = 320.0f;
 constexpr float kScreenHeight = 240.0f;

@@ -127,12 +127,12 @@ ScreenId SettingsScreen::update(AppContext& ctx, const FrameInput& in) {
     auto& s = ctx.settings;
     float before = s.musicVolume;
 
-    if (in.repeat & KEY_DUP) cursor_ = (cursor_ + kItemCount - 1) % kItemCount;
-    if (in.repeat & KEY_DDOWN) cursor_ = (cursor_ + 1) % kItemCount;
+    if (in.repeat & kMenuUp) cursor_ = (cursor_ + kItemCount - 1) % kItemCount;
+    if (in.repeat & kMenuDown) cursor_ = (cursor_ + 1) % kItemCount;
     const Item& item = kItems[cursor_];
     if (item.kind == Kind::Slider) {
-        if (in.repeat & (KEY_DLEFT | KEY_L)) stepSlider(s, cursor_, -1);
-        if (in.repeat & (KEY_DRIGHT | KEY_R)) stepSlider(s, cursor_, +1);
+        if (in.repeat & (kMenuLeft | KEY_L)) stepSlider(s, cursor_, -1);
+        if (in.repeat & (kMenuRight | KEY_R)) stepSlider(s, cursor_, +1);
     }
     bool leave = (in.down & (KEY_B | KEY_START)) != 0;
     if (in.down & KEY_A) {

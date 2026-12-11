@@ -243,8 +243,8 @@ void PlayScreen::finish(AppContext& ctx) {
 ScreenId PlayScreen::update(AppContext& ctx, const FrameInput& in) {
     if (state_ == State::Paused) {
         if (in.down & KEY_START) togglePause(ctx, false);
-        if (in.repeat & KEY_DUP) pauseChoice_ = (pauseChoice_ + 2) % 3;
-        if (in.repeat & KEY_DDOWN) pauseChoice_ = (pauseChoice_ + 1) % 3;
+        if (in.repeat & kMenuUp) pauseChoice_ = (pauseChoice_ + 2) % 3;
+        if (in.repeat & kMenuDown) pauseChoice_ = (pauseChoice_ + 1) % 3;
         int choice = -1;
         if (in.down & KEY_A) choice = pauseChoice_;
         if (in.down & KEY_B) choice = 0;

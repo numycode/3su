@@ -101,9 +101,9 @@ ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
     if (in.down & KEY_SELECT) return ScreenId::Settings;
 
     if (!songs.empty()) {
-        if (in.repeat & KEY_DUP) select(ctx, ctx.selected - 1);
-        if (in.repeat & KEY_DDOWN) select(ctx, ctx.selected + 1);
-        if (in.repeat & KEY_DLEFT) {
+        if (in.repeat & kMenuUp) select(ctx, ctx.selected - 1);
+        if (in.repeat & kMenuDown) select(ctx, ctx.selected + 1);
+        if (in.repeat & kMenuLeft) {
             // Jump to the previous song set.
             int i = ctx.selected;
             const std::string folder = songs[static_cast<size_t>(i)].folder;
@@ -112,7 +112,7 @@ ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
             while (i > 0 && songs[static_cast<size_t>(i - 1)].folder == prev) --i;
             select(ctx, i);
         }
-        if (in.repeat & KEY_DRIGHT) {
+        if (in.repeat & kMenuRight) {
             int i = ctx.selected;
             const std::string folder = songs[static_cast<size_t>(i)].folder;
             while (i < static_cast<int>(songs.size()) - 1 && songs[static_cast<size_t>(i)].folder == folder) ++i;

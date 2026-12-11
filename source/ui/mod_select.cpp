@@ -69,15 +69,15 @@ bool ModSelectOverlay::update(core::ModSet& mods, u32 down, u32 repeat, bool tou
         open_ = false;
         return true;
     }
-    if (repeat & KEY_DRIGHT) cursor_ = (cursor_ + 1) % n;
-    if (repeat & KEY_DLEFT) cursor_ = (cursor_ + n - 1) % n;
-    if (repeat & KEY_DDOWN) {
+    if (repeat & kMenuRight) cursor_ = (cursor_ + 1) % n;
+    if (repeat & kMenuLeft) cursor_ = (cursor_ + n - 1) % n;
+    if (repeat & kMenuDown) {
         // Jump to the next section's first tile.
         int c = cursor_;
         while (c < n - 1 && t[c + 1].y == t[cursor_].y) ++c;
         cursor_ = (c + 1) % n;
     }
-    if (repeat & KEY_DUP) {
+    if (repeat & kMenuUp) {
         int c = cursor_;
         while (c > 0 && t[c - 1].y == t[cursor_].y) --c;
         c = (c + n - 1) % n;
