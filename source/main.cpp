@@ -3,6 +3,8 @@
 
 #include <3ds.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <string>
 
@@ -35,34 +37,84 @@ ui::FrameInput readFrameInput(bool& wasTouching) {
 
 // Import .osz archives from the songs folder, drawing progress. B stops
 // after the current file (the rest are picked up next launch).
-void importWithProgress(ui::AppContext& ctx) {
-    u64 lastDraw = 0;
-    const u64 drawEvery = SYSCLOCK_ARM11 / 30;
-    platform::ImportResult r = platform::importArchives([&](const platform::ImportProgress& p) {
-        if (!aptMainLoop()) return false;
-        hidScanInput();
-        if (hidKeysDown() & KEY_B) return false;
-        u64 now = svcGetSystemTick();
-        if (now - lastDraw < drawEvery && p.file != 0 && p.file != p.files) return true;
-        lastDraw = now;
-        ui::beginFrame();
-        ui::backgrounds().prepare();
-        ui::beginTop(ui::theme::background);
-        ui::text("3su", 10, 3, 0.62f, ui::theme::accent);
-        ui::textCentered("Importing beatmaps", 200, 80, 0.8f, ui::theme::text);
-        char buf[64];
-        std::snprintf(buf, sizeof(buf), "archive %d of %d", p.archive, p.archives);
-        ui::textCentered(buf, 200, 110, 0.5f, ui::theme::textDim);
-        ui::textCentered(ui::ellipsize(p.name, 0.45f, 360.0f), 200, 132, 0.45f, ui::theme::accentAlt);
-        float k = p.files > 0 ? static_cast<float>(p.file) / static_cast<float>(p.files) : 0.0f;
-        ui::roundRect(60, 156, 280, 8, 4, ui::theme::surfaceHigh);
-        if (k > 0.0f) ui::roundRect(60, 156, 280 * k, 8, 4, ui::theme::accent);
-        ui::beginBottom(ui::theme::background);
-        ui::textCentered("B: stop after this file", 160, 120, 0.45f, ui::theme::textDim);
-        ui::endFrame();
-        return true;
+// Imports run on a worker thread just below the main thread's priority, so
+// extraction uses all the time the UI spends waiting for vblank and the
+// progress screen still animates at 60 fps.
+struct ImportJob {
+    LightLock lock;
+    platform::ImportProgress progress;
+    platform::ImportResult result;
+    volatile bool cancel = false;
+    volatile bool done = false;
+};
+
+void importThread(void* arg) {
+    auto* job = static_cast<ImportJob*>(arg);
+    job->result = platform::importArchives([job](const platform::ImportProgress& p) {
+        LightLock_Lock(&job->lock);
+        job->progress = p;
+        LightLock_Unlock(&job->lock);
+        return !job->cancel;
     });
-    if (r.failed > 0) ctx.message = "Import failed: " + r.lastError;
+    job->done = true;
+}
+
+void importWithProgress(ui::AppContext& ctx) {
+    if (!platform::hasArchivesToImport()) return;
+    static ImportJob job;
+    LightLock_Init(&job.lock);
+    s32 prio = 0x30;
+    svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
+    Thread t = threadCreate(importThread, &job, 64 * 1024, std::min<s32>(prio + 1, 0x3F), -1, false);
+    if (!t) {
+        importThread(&job); // no thread: import without a progress screen
+    }
+    u64 start = svcGetSystemTick();
+    double shown = 0.0;
+    while (t && !job.done) {
+        if (!aptMainLoop()) job.cancel = true;
+        hidScanInput();
+        if (hidKeysDown() & KEY_B) job.cancel = true;
+        LightLock_Lock(&job.lock);
+        platform::ImportProgress p = job.progress;
+        LightLock_Unlock(&job.lock);
+
+        double k = p.totalBytes > 0 ? static_cast<double>(p.bytes) / static_cast<double>(p.totalBytes)
+                                    : (p.files > 0 ? static_cast<double>(p.file) / p.files : 0.0);
+        shown += (k - shown) * 0.3; // ease the bar between updates
+        if (k < shown) shown = k;   // a new archive starts from zero
+        double secs = (svcGetSystemTick() - start) / static_cast<double>(SYSCLOCK_ARM11);
+
+        ui::beginFrame();
+        ui::beginTop(ui::theme::background);
+        ui::rectGradientV(0, 0, ui::kTopWidth, ui::kScreenHeight, ui::theme::backgroundTop, ui::theme::background);
+        ui::text("3su", 10, 3, 0.62f, ui::theme::accent);
+        ui::textCentered("Importing beatmaps", 200, 76, 0.8f, ui::theme::text);
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "archive %d of %d", p.archive, p.archives);
+        ui::textCentered(buf, 200, 104, 0.5f, ui::theme::textDim);
+        ui::textCentered(ui::ellipsize(p.name, 0.45f, 360.0f), 200, 126, 0.45f, ui::theme::accentAlt);
+        ui::roundRect(60, 150, 280, 8, 4, ui::theme::surfaceHigh);
+        if (shown > 0.0) ui::roundRect(60, 150, std::max(8.0f, 280.0f * static_cast<float>(shown)), 8, 4, ui::theme::accent);
+        // Indeterminate shimmer while a block is being written.
+        float phase = static_cast<float>(std::fmod(secs * 0.8, 1.0));
+        ui::rect(60 + 272 * phase, 150, 8, 8, ui::Rgba(1, 1, 1, 0.25f));
+        if (p.totalBytes > 0) {
+            std::snprintf(buf, sizeof(buf), "%.1f / %.1f MB  -  file %d of %d", p.bytes / 1048576.0,
+                          p.totalBytes / 1048576.0, std::min(p.file + 1, p.files), p.files);
+            ui::textCentered(buf, 200, 172, 0.42f, ui::theme::textDim);
+        }
+        ui::beginBottom(ui::theme::background);
+        ui::textCentered(job.cancel ? "Stopping..." : "B: stop (the rest imports next time)", 160, 120, 0.45f,
+                         ui::theme::textDim);
+        ui::endFrame();
+    }
+    if (t) {
+        threadJoin(t, U64_MAX);
+        threadFree(t);
+    }
+    const platform::ImportResult& r = job.result;
+    if (r.failed > 0 && r.lastError.find(": cancelled") == std::string::npos) ctx.message = "Import failed: " + r.lastError;
     else if (r.imported > 0) ctx.message.clear();
 }
 

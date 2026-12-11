@@ -586,15 +586,24 @@ void testZip() {
     CHECK(dir != nullptr);
     if (!dir) return;
     std::string dest = std::string(dir) + "/set";
-    int progressCalls = 0;
+    int progressCalls = 0, fileCalls = 0;
+    uint64_t lastBytes = 0, totalBytes = 0;
+    bool monotonic = true;
     core::ExtractOptions opt;
-    opt.progress = [&](int done, int total) {
+    opt.bufferBytes = 1024; // small blocks: the 2 KiB audio file reports progress mid-file
+    opt.progress = [&](const core::ExtractProgress& p) {
         ++progressCalls;
-        return done <= total;
+        monotonic = monotonic && p.bytes >= lastBytes && p.bytes <= p.totalBytes && p.files <= p.totalFiles;
+        if (p.bytes == lastBytes) ++fileCalls;
+        lastBytes = p.bytes;
+        totalBytes = p.totalBytes;
+        return true;
     };
     auto makeDir = [](const std::string& p) { return mkdir(p.c_str(), 0755) == 0 || errno == EEXIST; };
     CHECK(core::extractArchive(g_dataDir + "/test_set.osz", dest, makeDir, opt, &err));
-    CHECK(progressCalls == 4); // .osu, audio, sb/bg.txt, ../evil.txt (skipped); video skipped
+    CHECK(fileCalls == 4); // .osu, audio, sb/bg.txt, ../evil.txt (skipped); video skipped
+    CHECK(progressCalls > 6);
+    CHECK(monotonic && lastBytes == totalBytes && totalBytes > 2048);
     CHECK(readFile(dest + "/Artist - Title (Mapper) [Normal].osu") == osu);
     CHECK(readFile(dest + "/sb/bg.txt") == "hello storyboard");
     CHECK(readFile(dest + "/audio.mp3").size() == 3 + 256 * 8);

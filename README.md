@@ -49,8 +49,10 @@ emulator yet, so expect rough edges.
 2. Make sure `sdmc:/3ds/dspfirm.cdc` exists (dump it with DSP1). Without it there is no sound.
 3. Put `.osz` files in `sdmc:/3ds/3su/songs/`. 3su imports them when it starts: each one
    is extracted into its own folder (videos are skipped), and the archive is then moved
-   to `sdmc:/3ds/3su/imported/`, which you can empty yourself. Already-extracted folders
-   with `.osu` files and audio work too.
+   to `sdmc:/3ds/3su/imported/`, which you can empty yourself. The progress bar follows
+   the bytes written, so it moves inside big files too; B stops, and an interrupted
+   archive picks up again on the next start. Already-extracted folders with `.osu` files
+   and audio work too.
 4. Launch 3su from the Homebrew Launcher.
 
 Audio must be MP3 or Ogg Vorbis. Settings are stored in `sdmc:/3ds/3su/settings.ini`.

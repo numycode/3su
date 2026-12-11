@@ -271,6 +271,20 @@ std::string freeName(const std::string& dir, const std::string& name, bool keepE
 
 } // namespace
 
+bool hasArchivesToImport() {
+    bool found = false;
+    if (DIR* root = opendir(kSongsDir)) {
+        while (struct dirent* e = readdir(root)) {
+            if (endsWithNoCase(e->d_name, ".osz")) {
+                found = true;
+                break;
+            }
+        }
+        closedir(root);
+    }
+    return found;
+}
+
 ImportResult importArchives(const std::function<bool(const ImportProgress&)>& progress) {
     return importArchivesIn(kSongsDir, kImportedDir, progress);
 }
@@ -299,6 +313,7 @@ ImportResult importArchivesIn(const std::string& songsDir, const std::string& im
         p.archive = static_cast<int>(i) + 1;
         p.name = file;
         p.file = p.files = 0;
+        p.bytes = p.totalBytes = 0;
         if (progress && !progress(p)) break;
 
         std::string stem = core::sanitizeFileName(file.substr(0, file.size() - 4));
@@ -310,9 +325,11 @@ ImportResult importArchivesIn(const std::string& songsDir, const std::string& im
 
         core::ExtractOptions opt;
         bool stopped = false;
-        opt.progress = [&](int done, int total) {
-            p.file = done;
-            p.files = total;
+        opt.progress = [&](const core::ExtractProgress& e) {
+            p.file = e.files;
+            p.files = e.totalFiles;
+            p.bytes = e.bytes;
+            p.totalBytes = e.totalBytes;
             if (progress && !progress(p)) stopped = true;
             return !stopped;
         };

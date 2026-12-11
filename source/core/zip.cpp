@@ -2,6 +2,8 @@
 
 #include <zlib.h>
 
+#include <unistd.h>
+
 #include <algorithm>
 #include <cstring>
 #include <memory>
@@ -183,7 +185,8 @@ bool ZipReader::open(const std::string& path, std::string* error) {
 }
 
 bool ZipReader::readEntryData(const ZipEntry& e, const std::function<bool(const uint8_t*, size_t)>& sink,
-                              std::string* error) {
+                              std::string* error, size_t kChunk) {
+    kChunk = std::clamp<size_t>(kChunk, 512, 4 * 1024 * 1024);
     if (!file_) return fail(error, "archive not open");
     if (e.flags & 1) return fail(error, "encrypted entry");
     if (e.method != 0 && e.method != 8) return fail(error, "unsupported compression method");
@@ -251,10 +254,48 @@ bool ZipReader::readEntryData(const ZipEntry& e, const std::function<bool(const 
     return true;
 }
 
-bool ZipReader::extract(const ZipEntry& e, const std::string& outPath, std::string* error) {
+bool ZipReader::extract(const ZipEntry& e, const std::string& outPath, std::string* error,
+                        const std::function<bool(size_t)>& onWrite, size_t bufferBytes) {
+    bufferBytes = std::clamp<size_t>(bufferBytes, 512, 4 * 1024 * 1024);
     std::FILE* out = std::fopen(outPath.c_str(), "wb");
     if (!out) return fail(error, "cannot create file");
-    bool ok = readEntryData(e, [&](const uint8_t* d, size_t n) { return std::fwrite(d, 1, n, out) == n; }, error);
+    // We batch writes ourselves, so stdio buffering would only add a copy.
+    std::setvbuf(out, nullptr, _IONBF, 0);
+    // Sizing the file first saves the SD driver from growing it per write.
+    if (e.size > 0 && e.size < 0x7fffffffULL) {
+        if (ftruncate(fileno(out), static_cast<off_t>(e.size)) != 0) { /* fine: it just grows as we write */ }
+    }
+    std::unique_ptr<uint8_t[]> buf(new uint8_t[bufferBytes]);
+    size_t used = 0;
+    bool cancelled = false, writeFailed = false;
+    auto flush = [&]() {
+        if (used == 0) return true;
+        if (std::fwrite(buf.get(), 1, used, out) != used) {
+            writeFailed = true;
+            return false;
+        }
+        size_t n = used;
+        used = 0;
+        if (onWrite && !onWrite(n)) {
+            cancelled = true;
+            return false;
+        }
+        return true;
+    };
+    bool ok = readEntryData(e, [&](const uint8_t* d, size_t n) {
+        while (n > 0) {
+            size_t take = std::min(n, bufferBytes - used);
+            std::memcpy(buf.get() + used, d, take);
+            used += take;
+            d += take;
+            n -= take;
+            if (used == bufferBytes && !flush()) return false;
+        }
+        return true;
+    }, error, bufferBytes);
+    if (ok && !flush()) ok = false;
+    if (cancelled) ok = fail(error, "cancelled");
+    else if (writeFailed) ok = fail(error, "write failed (is the SD card full?)");
     if (std::fclose(out) != 0 && ok) ok = fail(error, "write failed");
     if (!ok) std::remove(outPath.c_str());
     return ok;
@@ -278,23 +319,36 @@ bool extractArchive(const std::string& zipPath, const std::string& destDir,
     if (!makeDir(destDir)) return fail(error, "cannot create folder");
 
     std::vector<const ZipEntry*> files;
+    ExtractProgress p;
     for (const auto& e : zip.entries()) {
         if (e.isDirectory()) continue;
         if (options.skipVideos && isVideo(e.name)) continue;
         files.push_back(&e);
+        if (!sanitizeArchivePath(e.name).empty()) p.totalBytes += e.size;
     }
-    int done = 0;
+    p.totalFiles = static_cast<int>(files.size());
+    auto report = [&]() { return !options.progress || options.progress(p); };
+    std::string lastDir;
     for (const ZipEntry* e : files) {
         std::string rel = sanitizeArchivePath(e->name);
         if (!rel.empty()) {
-            // Create parent folders.
-            for (size_t slash = rel.find('/'); slash != std::string::npos; slash = rel.find('/', slash + 1)) {
-                if (!makeDir(destDir + "/" + rel.substr(0, slash))) return fail(error, "cannot create folder");
+            // Create parent folders (once per folder in a row of files).
+            size_t lastSlash = rel.rfind('/');
+            std::string dir = lastSlash == std::string::npos ? std::string() : rel.substr(0, lastSlash);
+            if (!dir.empty() && dir != lastDir) {
+                for (size_t slash = rel.find('/'); slash != std::string::npos; slash = rel.find('/', slash + 1)) {
+                    if (!makeDir(destDir + "/" + rel.substr(0, slash))) return fail(error, "cannot create folder");
+                }
             }
-            if (!zip.extract(*e, destDir + "/" + rel, error)) return false;
+            lastDir = dir;
+            auto onWrite = [&](size_t n) {
+                p.bytes += n;
+                return report();
+            };
+            if (!zip.extract(*e, destDir + "/" + rel, error, onWrite, options.bufferBytes)) return false;
         }
-        ++done;
-        if (options.progress && !options.progress(done, static_cast<int>(files.size()))) return fail(error, "cancelled");
+        ++p.files;
+        if (!report()) return fail(error, "cancelled");
     }
     return true;
 }

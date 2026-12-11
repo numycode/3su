@@ -2,6 +2,7 @@
 
 // SD card layout, the song library and persistent settings.
 
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -51,6 +52,7 @@ bool parseCacheEntry(const std::string& line, std::string& path, long long& size
 struct ImportProgress {
     int archive = 0, archives = 0; // 1-based index of the archive being extracted
     int file = 0, files = 0;       // files done in that archive
+    uint64_t bytes = 0, totalBytes = 0; // uncompressed bytes written / to write for that archive
     std::string name;              // archive file name
 };
 
@@ -64,6 +66,7 @@ struct ImportResult {
 // ".part" folder that is renamed when complete), then move the archive to
 // kImportedDir. Nothing is deleted. `progress` returns false to stop.
 ImportResult importArchives(const std::function<bool(const ImportProgress&)>& progress);
+bool hasArchivesToImport(); // any .osz waiting in the songs folder
 // Same, with explicit folders (used by the host tests).
 ImportResult importArchivesIn(const std::string& songsDir, const std::string& importedDir,
                               const std::function<bool(const ImportProgress&)>& progress);

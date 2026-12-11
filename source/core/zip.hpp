@@ -31,13 +31,18 @@ public:
     void close();
     const std::vector<ZipEntry>& entries() const { return entries_; }
 
-    // Extract one entry to `outPath` (overwrites). Checks the CRC.
-    bool extract(const ZipEntry& e, const std::string& outPath, std::string* error = nullptr);
+    // Extract one entry to `outPath` (overwrites). Checks the CRC. The file is
+    // sized up front and written in `bufferBytes` blocks (few, large writes
+    // are much faster on the 3DS SD card). `onWrite(n)` runs after each block;
+    // returning false cancels.
+    bool extract(const ZipEntry& e, const std::string& outPath, std::string* error = nullptr,
+                 const std::function<bool(size_t)>& onWrite = {}, size_t bufferBytes = 256 * 1024);
     // Extract one entry into memory (for small files such as .osu).
     bool extractToMemory(const ZipEntry& e, std::string& out, std::string* error = nullptr);
 
 private:
-    bool readEntryData(const ZipEntry& e, const std::function<bool(const uint8_t*, size_t)>& sink, std::string* error);
+    bool readEntryData(const ZipEntry& e, const std::function<bool(const uint8_t*, size_t)>& sink, std::string* error,
+                       size_t chunk = 32 * 1024);
 
     std::FILE* file_ = nullptr;
     std::vector<ZipEntry> entries_;
@@ -51,11 +56,19 @@ std::string sanitizeArchivePath(const std::string& name);
 // Same rules for a single folder or file name (no '/').
 std::string sanitizeFileName(const std::string& name);
 
+struct ExtractProgress {
+    int files = 0, totalFiles = 0;      // files finished
+    uint64_t bytes = 0, totalBytes = 0; // uncompressed bytes written so far / in all
+};
+
 struct ExtractOptions {
     // Skip video files: the 3DS cannot play them and they are large.
     bool skipVideos = true;
-    // Called after each file with (done, total); return false to cancel.
-    std::function<bool(int, int)> progress;
+    // Read/write block size.
+    size_t bufferBytes = 256 * 1024;
+    // Called after every block written and after each file; return false to
+    // cancel (the file being written is removed).
+    std::function<bool(const ExtractProgress&)> progress;
 };
 
 // Extract every file of the archive at `zipPath` into the directory
