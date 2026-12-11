@@ -156,9 +156,10 @@ void PlayScreen::restart(AppContext& ctx) {
     raw_.clear();
 }
 
-void PlayScreen::leave(AppContext& ctx) {
+void PlayScreen::leave(AppContext& ctx, bool keepMusic) {
     ctx.input.stop();
-    ctx.music.close();
+    // After a clear the track keeps playing into results and song select, like lazer.
+    if (!keepMusic) ctx.music.close();
 }
 
 double PlayScreen::gameTimeAt(u64 tick, const AppContext& ctx) const {
@@ -301,8 +302,11 @@ ScreenId PlayScreen::update(AppContext& ctx, const FrameInput& in) {
             stateTick_ = svcGetSystemTick();
         }
     } else if (state_ == State::Failed) {
+        // Fail animation: the music slows down and fades out, like lazer's.
         double t = msSince(stateTick_);
-        ctx.music.setVolume(ctx.settings.musicVolume * static_cast<float>(std::max(0.0, 1.0 - t / 1500.0)));
+        double k = std::min(1.0, t / 1500.0);
+        ctx.music.setVolume(ctx.settings.musicVolume * static_cast<float>(1.0 - k));
+        ctx.music.setRate(mods_.rate() * (1.0 - 0.75 * k));
         if (t > 1800.0) {
             finish(ctx);
             leave(ctx);
@@ -312,7 +316,7 @@ ScreenId PlayScreen::update(AppContext& ctx, const FrameInput& in) {
         feedInputs(ctx); // keep the cursor alive
         if (now_ > endTime_ + 1200.0 || msSince(stateTick_) > 2500.0 || (in.down & KEY_A)) {
             finish(ctx);
-            leave(ctx);
+            leave(ctx, true);
             return ScreenId::Results;
         }
     }

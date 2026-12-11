@@ -73,7 +73,7 @@ public:
     bool load(AppContext& ctx, const platform::SongEntry& song, std::string* error);
     ScreenId update(AppContext& ctx, const FrameInput& in);
     void draw(AppContext& ctx);
-    void leave(AppContext& ctx);
+    void leave(AppContext& ctx, bool keepMusic = false);
 
 private:
     enum class State { Playing, Paused, Failed, Finished };

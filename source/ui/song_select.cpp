@@ -54,6 +54,7 @@ void SongSelectScreen::enter(AppContext& ctx) {
         }
     }
     scroll_ = -1e9f; // snap to the selection on the next draw
+    if (ctx.music.isOpen()) ctx.music.setVolume(ctx.settings.musicVolume * 0.7f);
     selectTick_ = svcGetSystemTick();
     previewPending_ = true;
 }
@@ -75,6 +76,7 @@ void SongSelectScreen::updatePreview(AppContext& ctx) {
     previewPending_ = false;
     const auto& song = ctx.library.songs[static_cast<size_t>(ctx.selected)];
     std::string path = song.audioPath();
+    // Already playing this song's track (e.g. right after finishing it): keep going.
     if (ctx.music.isOpen() && ctx.music.path() == path && ctx.music.playing()) return;
     std::string err;
     if (!ctx.music.open(path, &err)) {
@@ -88,6 +90,11 @@ void SongSelectScreen::updatePreview(AppContext& ctx) {
 }
 
 ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
+    // The track reached its end: start again from the preview point, as lazer loops it.
+    if (ctx.audioOk && ctx.music.isOpen() && ctx.music.ended() && !ctx.library.songs.empty()) {
+        const auto& song = ctx.library.songs[static_cast<size_t>(ctx.selected)];
+        ctx.music.play(song.meta.previewTime >= 0 ? song.meta.previewTime : 0.0);
+    }
     auto& songs = ctx.library.songs;
     core::ModSet mods = core::ModSet::fromBits(ctx.settings.mods);
     if (modSelect_.update(mods, in.down, in.repeat, in.touch.down, in.touch.x, in.touch.y)) {
