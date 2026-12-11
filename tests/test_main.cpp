@@ -11,6 +11,7 @@
 #include "curve.hpp"
 #include "difficulty.hpp"
 #include "gameplay.hpp"
+#include "storage.hpp"
 #include "zip.hpp"
 
 #include <sys/stat.h>
@@ -604,6 +605,74 @@ void testZip() {
     CHECK(std::system(cmd.c_str()) == 0);
 }
 
+void testSettings() {
+    std::printf("settings\n");
+    platform::Settings a;
+    a.audioOffsetMs = -35;
+    a.musicVolume = 0.45f;
+    a.mods = 0x123;
+    a.lastSong = "sdmc:/3ds/3su/songs/x/y.osu";
+    a.playfieldScalePercent = 60;
+    a.showHitErrorMeter = false;
+    a.showJudgementCounts = false;
+    a.showHealthWhenNoFail = false;
+    a.buttonsClick = false;
+    platform::Settings b;
+    b.parse(a.serialize());
+    CHECK(b.audioOffsetMs == -35);
+    CHECK_NEAR(b.musicVolume, 0.45, 1e-6);
+    CHECK(b.mods == 0x123);
+    CHECK(b.lastSong == a.lastSong);
+    CHECK(b.playfieldScalePercent == 60);
+    CHECK(!b.showHitErrorMeter && !b.showJudgementCounts && !b.showHealthWhenNoFail && !b.buttonsClick);
+    platform::Settings c;
+    c.parse("audio_offset_ms=9999\r\nplayfield_scale=10\nunknown=1\nmusic_volume=7\n");
+    CHECK(c.audioOffsetMs == 300);
+    CHECK(c.playfieldScalePercent == 50);
+    CHECK_NEAR(c.musicVolume, 1.0, 1e-6);
+}
+
+void testImport() {
+    std::printf("import\n");
+    char tmpl[] = "/tmp/3su_import_test_XXXXXX";
+    char* dir = mkdtemp(tmpl);
+    CHECK(dir != nullptr);
+    if (!dir) return;
+    std::string songs = std::string(dir) + "/songs", imported = std::string(dir) + "/imported";
+    mkdir(songs.c_str(), 0755);
+    auto copy = [](const std::string& from, const std::string& to) {
+        std::string data = readFile(from);
+        std::FILE* f = std::fopen(to.c_str(), "wb");
+        if (!f) return false;
+        bool ok = std::fwrite(data.data(), 1, data.size(), f) == data.size();
+        return std::fclose(f) == 0 && ok;
+    };
+    CHECK(copy(g_dataDir + "/test_set.osz", songs + "/123 Artist - Title.osz"));
+    CHECK(copy(g_dataDir + "/test_map.osu", songs + "/broken.osz")); // not a zip
+    int calls = 0;
+    auto r = platform::importArchivesIn(songs, imported, [&](const platform::ImportProgress& p) {
+        ++calls;
+        return p.archive >= 1 && p.archive <= p.archives;
+    });
+    CHECK(r.imported == 1);
+    CHECK(r.failed == 1);
+    CHECK(calls > 2);
+    CHECK(readFile(songs + "/123 Artist - Title/sb/bg.txt") == "hello storyboard");
+    CHECK(readFile(imported + "/123 Artist - Title.osz").size() > 0);
+    std::FILE* still = std::fopen((songs + "/broken.osz").c_str(), "rb"); // a failed archive stays put
+    CHECK(still != nullptr);
+    if (still) std::fclose(still);
+    // Importing the same set again lands in a new folder.
+    CHECK(copy(g_dataDir + "/test_set.osz", songs + "/123 Artist - Title.osz"));
+    std::remove((songs + "/broken.osz").c_str());
+    r = platform::importArchivesIn(songs, imported, nullptr);
+    CHECK(r.imported == 1 && r.failed == 0);
+    CHECK(readFile(songs + "/123 Artist - Title (2)/sb/bg.txt") == "hello storyboard");
+    CHECK(readFile(imported + "/123 Artist - Title (2).osz").size() > 0);
+    std::string cmd = std::string("rm -rf '") + dir + "'";
+    CHECK(std::system(cmd.c_str()) == 0);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -631,6 +700,8 @@ int main(int argc, char** argv) {
     testHidden();
     testSanitize();
     testZip();
+    testSettings();
+    testImport();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

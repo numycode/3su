@@ -21,6 +21,7 @@ struct Box {
 const Box kPlayButton{12, 196, 186, 36};
 const Box kModsButton{206, 196, 102, 36};
 const Box kOffsetMinus{196, 150, 28, 26};
+const Box kSettingsButton{12, 150, 96, 26};
 const Box kOffsetPlus{280, 150, 28, 26};
 
 // A stable colour per song folder for the card accent strip.
@@ -99,6 +100,7 @@ ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
         return ScreenId::SongSelect;
     }
     if (in.down & KEY_START) return ScreenId::Quit;
+    if (in.down & KEY_SELECT) return ScreenId::Settings;
 
     if (!songs.empty()) {
         if (in.repeat & KEY_DUP) select(ctx, ctx.selected - 1);
@@ -133,6 +135,7 @@ ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
         const float tx = in.touch.x, ty = in.touch.y;
         if (kPlayButton.contains(tx, ty)) play = true;
         else if (kModsButton.contains(tx, ty)) modSelect_.show();
+        else if (kSettingsButton.contains(tx, ty)) return ScreenId::Settings;
         else if (kOffsetMinus.contains(tx, ty)) ctx.settings.audioOffsetMs = std::max(-300, ctx.settings.audioOffsetMs - 5);
         else if (kOffsetPlus.contains(tx, ty)) ctx.settings.audioOffsetMs = std::min(300, ctx.settings.audioOffsetMs + 5);
     }
@@ -234,7 +237,10 @@ void SongSelectScreen::draw(AppContext& ctx) {
     }
 
     // Offset control.
-    text("Audio offset", 14, 156, 0.45f, theme::textDim);
+    roundRect(kSettingsButton.x, kSettingsButton.y, kSettingsButton.w, kSettingsButton.h, 6, theme::surface);
+    textCentered("Settings", kSettingsButton.x + kSettingsButton.w / 2, kSettingsButton.y + kSettingsButton.h / 2, 0.45f,
+                 theme::textDim);
+    text("offset", 150, 156, 0.4f, theme::textDim);
     roundRect(kOffsetMinus.x, kOffsetMinus.y, kOffsetMinus.w, kOffsetMinus.h, 6, theme::surface);
     textCentered("-", kOffsetMinus.x + kOffsetMinus.w / 2, kOffsetMinus.y + kOffsetMinus.h / 2, 0.6f, theme::text);
     roundRect(kOffsetPlus.x, kOffsetPlus.y, kOffsetPlus.w, kOffsetPlus.h, 6, theme::surface);

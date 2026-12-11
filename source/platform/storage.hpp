@@ -54,6 +54,9 @@ struct ImportResult {
 // ".part" folder that is renamed when complete), then move the archive to
 // kImportedDir. Nothing is deleted. `progress` returns false to stop.
 ImportResult importArchives(const std::function<bool(const ImportProgress&)>& progress);
+// Same, with explicit folders (used by the host tests).
+ImportResult importArchivesIn(const std::string& songsDir, const std::string& importedDir,
+                              const std::function<bool(const ImportProgress&)>& progress);
 
 struct Settings {
     int audioOffsetMs = 0; // positive: notes are judged later
@@ -61,8 +64,18 @@ struct Settings {
     uint32_t mods = 0;     // core::ModSet bits
     std::string lastSong;  // osuPath of the last selection
 
+    // Gameplay display.
+    int playfieldScalePercent = 55;   // of the 512x384 playfield on the 320x240 screen (50..62)
+    bool showHitErrorMeter = true;
+    bool showJudgementCounts = true;
+    bool showHealthWhenNoFail = true; // lazer: ShowHealthDisplayWhenCantFail
+    // Input.
+    bool buttonsClick = true;          // face buttons/D-pad/L/R click while the stylus touches
+
     void load();
     void save() const;
+    void parse(const std::string& text); // settings.ini contents; unknown keys are ignored
+    std::string serialize() const;
 };
 
 } // namespace platform

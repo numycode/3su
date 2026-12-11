@@ -14,7 +14,7 @@
 
 namespace ui {
 
-enum class ScreenId { SongSelect, Play, Results, Quit };
+enum class ScreenId { SongSelect, Play, Results, Settings, Quit };
 
 struct Pointer {
     bool down = false;     // touched this frame (edge)
@@ -110,6 +110,17 @@ private:
     float shownHealth_ = 1.0f;
     int lastCombo_ = 0;
     double comboPulse_ = -1e9;
+};
+
+class SettingsScreen {
+public:
+    void enter(AppContext& ctx);
+    ScreenId update(AppContext& ctx, const FrameInput& in);
+    void draw(AppContext& ctx);
+
+private:
+    int cursor_ = 0;
+    int dragging_ = -1;
 };
 
 class ResultsScreen {

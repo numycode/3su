@@ -1,0 +1,235 @@
+// Settings, laid out like lazer's settings panel (sections with a list of
+// options), split across the two screens: the list on the touch screen, the
+// highlighted option's description and a preview on the top screen.
+
+#include <algorithm>
+#include <cstdio>
+
+#include "gfx.hpp"
+#include "screens.hpp"
+
+namespace ui {
+namespace {
+
+enum class Kind { Slider, Toggle, Action };
+
+struct Item {
+    const char* section;
+    const char* label;
+    const char* help;
+    Kind kind;
+};
+
+enum ItemId {
+    kMusicVolume,
+    kAudioOffset,
+    kPlayfieldScale,
+    kHitErrorMeter,
+    kJudgementCounts,
+    kHealthNoFail,
+    kButtonsClick,
+    kBack,
+    kItemCount
+};
+
+const Item kItems[kItemCount] = {
+    {"Audio", "Music volume", "Volume of the music in song select and gameplay.", Kind::Slider},
+    {"Audio", "Audio offset",
+     "Positive values judge notes later. Raise it if you hit late on beat, lower it if you hit early.", Kind::Slider},
+    {"Gameplay", "Playfield size",
+     "How much of the bottom screen the playfield fills. Bigger is easier to aim; smaller keeps edge notes on screen.",
+     Kind::Slider},
+    {"Gameplay", "Hit error meter", "Show the timing bar under the score on the top screen.", Kind::Toggle},
+    {"Gameplay", "Judgement counter", "Show Great/Ok/Meh/Miss counts on the top screen.", Kind::Toggle},
+    {"Gameplay", "Health bar with No Fail", "Keep showing the health bar when you cannot fail.", Kind::Toggle},
+    {"Input", "Buttons click", "Face buttons, D-pad, L and R click at the stylus position while you touch the screen.",
+     Kind::Toggle},
+    {"", "Back", "Save and return to song select.", Kind::Action},
+};
+
+constexpr float kRowH = 26.0f, kListTop = 8.0f;
+
+float rowY(int i) {
+    // Extra gap before each new section.
+    float y = kListTop;
+    for (int k = 1; k <= i; ++k) y += kRowH + (std::string(kItems[k].section) != kItems[k - 1].section ? 6.0f : 0.0f);
+    return y;
+}
+
+bool toggleValue(const platform::Settings& s, int id) {
+    switch (id) {
+    case kHitErrorMeter: return s.showHitErrorMeter;
+    case kJudgementCounts: return s.showJudgementCounts;
+    case kHealthNoFail: return s.showHealthWhenNoFail;
+    case kButtonsClick: return s.buttonsClick;
+    default: return false;
+    }
+}
+
+void flip(platform::Settings& s, int id) {
+    switch (id) {
+    case kHitErrorMeter: s.showHitErrorMeter = !s.showHitErrorMeter; break;
+    case kJudgementCounts: s.showJudgementCounts = !s.showJudgementCounts; break;
+    case kHealthNoFail: s.showHealthWhenNoFail = !s.showHealthWhenNoFail; break;
+    case kButtonsClick: s.buttonsClick = !s.buttonsClick; break;
+    default: break;
+    }
+}
+
+// Slider value in 0..1 and its text.
+float sliderValue(const platform::Settings& s, int id, char* buf, size_t n) {
+    switch (id) {
+    case kMusicVolume:
+        std::snprintf(buf, n, "%d%%", static_cast<int>(s.musicVolume * 100.0f + 0.5f));
+        return s.musicVolume;
+    case kAudioOffset:
+        std::snprintf(buf, n, "%+d ms", s.audioOffsetMs);
+        return (s.audioOffsetMs + 300) / 600.0f;
+    case kPlayfieldScale:
+        std::snprintf(buf, n, "%d%%", s.playfieldScalePercent);
+        return (s.playfieldScalePercent - 50) / 12.0f;
+    default: buf[0] = 0; return 0.0f;
+    }
+}
+
+void setSlider(platform::Settings& s, int id, float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    switch (id) {
+    case kMusicVolume: s.musicVolume = static_cast<float>(static_cast<int>(t * 20.0f + 0.5f)) / 20.0f; break;
+    case kAudioOffset: s.audioOffsetMs = static_cast<int>((t * 600.0f - 300.0f) / 5.0f + (t >= 0.5f ? 0.5f : -0.5f)) * 5; break;
+    case kPlayfieldScale: s.playfieldScalePercent = 50 + static_cast<int>(t * 12.0f + 0.5f); break;
+    default: break;
+    }
+}
+
+void stepSlider(platform::Settings& s, int id, int dir) {
+    switch (id) {
+    case kMusicVolume: s.musicVolume = std::clamp(s.musicVolume + 0.05f * dir, 0.0f, 1.0f); break;
+    case kAudioOffset: s.audioOffsetMs = std::clamp(s.audioOffsetMs + 5 * dir, -300, 300); break;
+    case kPlayfieldScale: s.playfieldScalePercent = std::clamp(s.playfieldScalePercent + dir, 50, 62); break;
+    default: break;
+    }
+}
+
+constexpr float kSliderX = 170.0f, kSliderW = 100.0f;
+
+} // namespace
+
+void SettingsScreen::enter(AppContext&) { cursor_ = 0; dragging_ = -1; }
+
+ScreenId SettingsScreen::update(AppContext& ctx, const FrameInput& in) {
+    auto& s = ctx.settings;
+    float before = s.musicVolume;
+
+    if (in.repeat & KEY_DUP) cursor_ = (cursor_ + kItemCount - 1) % kItemCount;
+    if (in.repeat & KEY_DDOWN) cursor_ = (cursor_ + 1) % kItemCount;
+    const Item& item = kItems[cursor_];
+    if (item.kind == Kind::Slider) {
+        if (in.repeat & (KEY_DLEFT | KEY_L)) stepSlider(s, cursor_, -1);
+        if (in.repeat & (KEY_DRIGHT | KEY_R)) stepSlider(s, cursor_, +1);
+    }
+    bool leave = (in.down & (KEY_B | KEY_START)) != 0;
+    if (in.down & KEY_A) {
+        if (item.kind == Kind::Toggle) flip(s, cursor_);
+        if (item.kind == Kind::Action) leave = true;
+    }
+
+    // Touch: tap a row to select it; tap toggles; drag sliders.
+    if (in.touch.down) {
+        for (int i = 0; i < kItemCount; ++i) {
+            float y = rowY(i);
+            if (in.touch.y < y || in.touch.y > y + kRowH - 2) continue;
+            cursor_ = i;
+            if (kItems[i].kind == Kind::Toggle) flip(s, i);
+            if (kItems[i].kind == Kind::Action) leave = true;
+            if (kItems[i].kind == Kind::Slider && in.touch.x >= kSliderX - 8) dragging_ = i;
+        }
+    }
+    if (in.touch.held && dragging_ >= 0) setSlider(s, dragging_, (in.touch.x - kSliderX) / kSliderW);
+    if (!in.touch.held) dragging_ = -1;
+
+    if (s.musicVolume != before && ctx.music.isOpen()) ctx.music.setVolume(s.musicVolume * 0.7f);
+
+    if (leave) {
+        s.save();
+        return ScreenId::SongSelect;
+    }
+    return ScreenId::Settings;
+}
+
+void SettingsScreen::draw(AppContext& ctx) {
+    const auto& s = ctx.settings;
+
+    // ---- Top: section header, description, preview ----
+    beginTop(theme::background);
+    rectGradientV(0, 0, kTopWidth, kScreenHeight, theme::backgroundTop, theme::background);
+    rect(0, 0, kTopWidth, 26, Rgba::hex(0x101117, 0.92f));
+    text("3su", 10, 3, 0.62f, theme::accent);
+    text("settings", 46, 7, 0.45f, theme::textDim);
+    const Item& item = kItems[cursor_];
+    text(item.section, 16, 40, 0.5f, theme::accentAlt);
+    text(item.label, 16, 58, 0.75f, theme::text);
+    // Word-wrap the help text.
+    {
+        std::string help = item.help, line;
+        float y = 92.0f;
+        size_t pos = 0;
+        while (pos < help.size()) {
+            size_t sp = help.find(' ', pos);
+            std::string word = help.substr(pos, sp == std::string::npos ? std::string::npos : sp - pos);
+            std::string trial = line.empty() ? word : line + " " + word;
+            if (textWidth(trial, 0.5f) > 368.0f && !line.empty()) {
+                text(line, 16, y, 0.5f, theme::textDim);
+                y += 18.0f;
+                line = word;
+            } else {
+                line = trial;
+            }
+            if (sp == std::string::npos) break;
+            pos = sp + 1;
+        }
+        if (!line.empty()) text(line, 16, y, 0.5f, theme::textDim);
+    }
+    if (cursor_ == kPlayfieldScale) {
+        // Playfield outline at the chosen size, scaled to the top screen.
+        float k = s.playfieldScalePercent / 100.0f;
+        float w = core::kPlayfieldWidth * k * 0.5f, h = core::kPlayfieldHeight * k * 0.5f;
+        float sw = kBottomWidth * 0.5f, sh = kScreenHeight * 0.5f;
+        float x0 = 200 - sw / 2, y0 = 160;
+        roundRect(x0, y0, sw, sh, 4, theme::surface);
+        rect(200 - w / 2, y0 + (sh - h) / 2, w, h, theme::accent.withAlpha(0.35f));
+    }
+
+    // ---- Bottom: the list ----
+    beginBottom(theme::background);
+    const char* lastSection = "";
+    for (int i = 0; i < kItemCount; ++i) {
+        const Item& it = kItems[i];
+        float y = rowY(i);
+        bool sel = i == cursor_;
+        if (std::string(it.section) != lastSection && it.section[0]) lastSection = it.section;
+        roundRect(6, y, 308, kRowH - 2, 6, sel ? theme::surfaceHigh : theme::surface);
+        if (sel) rect(6, y + 5, 3, kRowH - 12, theme::accent);
+        text(it.label, 16, y + 5, 0.45f, sel ? theme::text : theme::textDim);
+        char buf[24];
+        switch (it.kind) {
+        case Kind::Slider: {
+            float v = sliderValue(s, i, buf, sizeof(buf));
+            roundRect(kSliderX, y + 10, kSliderW, 4, 2, theme::background);
+            roundRect(kSliderX, y + 10, std::max(4.0f, kSliderW * v), 4, 2, theme::accent);
+            circle(kSliderX + kSliderW * v, y + 12, 5, sel ? theme::text : theme::textDim);
+            text(buf, 308, y + 5, 0.42f, theme::text, Align::Right);
+            break;
+        }
+        case Kind::Toggle: {
+            bool on = toggleValue(s, i);
+            roundRect(270, y + 5, 36, 14, 7, on ? theme::accent : theme::background);
+            circle(on ? 299 : 277, y + 12, 5, theme::text);
+            break;
+        }
+        case Kind::Action: break;
+        }
+    }
+}
+
+} // namespace ui

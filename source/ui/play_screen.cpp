@@ -10,10 +10,17 @@ namespace ui {
 namespace {
 
 // The 512x384 osu! playfield on the 320x240 bottom screen. 0.625 would fill
-// it exactly; a little smaller keeps edge circles fully visible.
-constexpr float kScale = 0.55f;
-constexpr float kOffsetX = (kBottomWidth - core::kPlayfieldWidth * kScale) / 2.0f;
-constexpr float kOffsetY = (kScreenHeight - core::kPlayfieldHeight * kScale) / 2.0f;
+// it exactly; a little smaller keeps edge circles fully visible. Set from
+// the "Playfield size" setting when a map loads.
+float kScale = 0.55f;
+float kOffsetX = (kBottomWidth - core::kPlayfieldWidth * kScale) / 2.0f;
+float kOffsetY = (kScreenHeight - core::kPlayfieldHeight * kScale) / 2.0f;
+
+void setPlayfieldScale(int percent) {
+    kScale = std::clamp(percent, 50, 62) / 100.0f;
+    kOffsetX = (kBottomWidth - core::kPlayfieldWidth * kScale) / 2.0f;
+    kOffsetY = (kScreenHeight - core::kPlayfieldHeight * kScale) / 2.0f;
+}
 constexpr double kTicksPerMs = static_cast<double>(SYSCLOCK_ARM11) / 1000.0;
 constexpr float kPi = 3.14159265358979f;
 
@@ -93,6 +100,7 @@ bool PlayScreen::load(AppContext& ctx, const platform::SongEntry& song, std::str
     }
     if (!core::parseBeatmap(text, map_, error)) return false;
     mods_ = core::ModSet::fromBits(ctx.settings.mods);
+    setPlayfieldScale(ctx.settings.playfieldScalePercent);
     core::applyMods(map_, mods_);
 
     ctx.music.close();
@@ -192,7 +200,10 @@ void PlayScreen::feedInputs(AppContext& ctx) {
         case platform::RawInput::Kind::PenDown: in.kind = core::GameInput::Kind::PenDown; break;
         case platform::RawInput::Kind::PenMove: in.kind = core::GameInput::Kind::PenMove; break;
         case platform::RawInput::Kind::PenUp: in.kind = core::GameInput::Kind::PenUp; break;
-        case platform::RawInput::Kind::ButtonDown: in.kind = core::GameInput::Kind::ButtonDown; break;
+        case platform::RawInput::Kind::ButtonDown:
+            if (!ctx.settings.buttonsClick) continue;
+            in.kind = core::GameInput::Kind::ButtonDown;
+            break;
         case platform::RawInput::Kind::ButtonUp: in.kind = core::GameInput::Kind::ButtonUp; break;
         }
         if (!autoplay_) game_.handle(in);
@@ -447,11 +458,13 @@ void PlayScreen::drawHud(AppContext& ctx) {
     rectGradientV(0, 0, kTopWidth, kScreenHeight, theme::backgroundTop, theme::background);
     const core::ScoreState& s = game_.score();
 
-    // Health bar.
+    // Health bar (hidden with No Fail unless the setting keeps it, like lazer).
     shownHealth_ += (static_cast<float>(s.health) - shownHealth_) * 0.2f;
-    roundRect(12, 12, 180, 8, 4, theme::surfaceHigh);
-    Rgba hpColor = shownHealth_ < 0.25f ? theme::miss : theme::accent;
-    if (shownHealth_ > 0.01f) roundRect(12, 12, 180 * shownHealth_, 8, 4, hpColor);
+    if (mods_.canFail() || ctx.settings.showHealthWhenNoFail) {
+        roundRect(12, 12, 180, 8, 4, theme::surfaceHigh);
+        Rgba hpColor = shownHealth_ < 0.25f ? theme::miss : theme::accent;
+        if (shownHealth_ > 0.01f) roundRect(12, 12, 180 * shownHealth_, 8, 4, hpColor);
+    }
 
     // Song info.
     std::string info = song_ ? (song_->meta.artist + " - " + song_->meta.title + " [" + song_->meta.version + "]") : "";
@@ -475,7 +488,7 @@ void PlayScreen::drawHud(AppContext& ctx) {
         int count;
         Rgba color;
     } rows[] = {{"Great", s.great, theme::great}, {"Ok", s.ok, theme::ok}, {"Meh", s.meh, theme::meh}, {"Miss", s.miss, theme::miss}};
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4 && ctx.settings.showJudgementCounts; ++i) {
         float y = 70.0f + i * 20.0f;
         text(rows[i].name, 330, y, 0.45f, rows[i].color, Align::Right);
         std::snprintf(buf, sizeof(buf), "%d", rows[i].count);
@@ -484,6 +497,7 @@ void PlayScreen::drawHud(AppContext& ctx) {
 
     // Hit error meter.
     const auto& d = game_.difficulty();
+    if (ctx.settings.showHitErrorMeter) {
     const float cx = 200.0f, cy = 214.0f, half = 70.0f;
     float pxPerMs = half / static_cast<float>(d.window50);
     rect(cx - half, cy - 2, half * 2, 4, theme::meh.withAlpha(0.5f));
@@ -500,6 +514,7 @@ void PlayScreen::drawHud(AppContext& ctx) {
         float x = cx + std::clamp(static_cast<float>(e.offset) * pxPerMs, -half, half);
         rect(x - 1, cy - 6, 2, 12, judgementColor(e.judgement).fade(1.0f - clamp01(age / 6000.0)));
         ++shown;
+    }
     }
 
     // Progress.

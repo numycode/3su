@@ -58,6 +58,7 @@ Audio must be MP3 or Ogg Vorbis. Settings are stored in `sdmc:/3ds/3su/settings.
 | Song select | A or touch Play | Play |
 | Song select | X or touch Mods | Mod select (A/touch toggles, Y resets, B closes) |
 | Song select | Y | Toggle Autoplay |
+| Song select | SELECT or touch Settings | Settings (music volume, offset, playfield size, HUD, button clicks) |
 | Song select | L / R | Audio offset -5 / +5 ms |
 | Song select | START | Exit |
 | Playing | Stylus | Tap circles, follow sliders, spin spinners |

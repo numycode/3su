@@ -84,6 +84,7 @@ int main(int, char**) {
     static ui::SongSelectScreen songSelect;
     static ui::PlayScreen play;
     static ui::ResultsScreen results;
+    static ui::SettingsScreen settings;
 
     ui::ScreenId screen = ui::ScreenId::SongSelect;
     songSelect.enter(ctx);
@@ -97,6 +98,7 @@ int main(int, char**) {
         case ui::ScreenId::SongSelect: next = songSelect.update(ctx, in); break;
         case ui::ScreenId::Play: next = play.update(ctx, in); break;
         case ui::ScreenId::Results: next = results.update(ctx, in); break;
+        case ui::ScreenId::Settings: next = settings.update(ctx, in); break;
         case ui::ScreenId::Quit: break;
         }
 
@@ -112,7 +114,8 @@ int main(int, char**) {
                     ctx.message.clear();
                 }
             }
-            if (next == ui::ScreenId::SongSelect) songSelect.enter(ctx);
+            if (next == ui::ScreenId::SongSelect && screen != ui::ScreenId::Settings) songSelect.enter(ctx);
+            if (next == ui::ScreenId::Settings) settings.enter(ctx);
             screen = next;
         }
 
@@ -121,6 +124,7 @@ int main(int, char**) {
         case ui::ScreenId::SongSelect: songSelect.draw(ctx); break;
         case ui::ScreenId::Play: play.draw(ctx); break;
         case ui::ScreenId::Results: results.draw(ctx); break;
+        case ui::ScreenId::Settings: settings.draw(ctx); break;
         case ui::ScreenId::Quit: break;
         }
         ui::endFrame();

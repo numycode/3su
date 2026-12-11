@@ -143,28 +143,37 @@ bool pathExists(const std::string& path) {
 }
 
 // "name", or "name (2)", "name (3)"... whichever is free under `dir`.
-std::string freeName(const std::string& dir, const std::string& name) {
+std::string freeName(const std::string& dir, const std::string& name, bool keepExtension = false) {
+    // Keep a file extension at the end: "set (2).osz".
+    size_t dot = keepExtension ? name.rfind('.') : std::string::npos;
+    std::string stem = dot == std::string::npos || dot == 0 ? name : name.substr(0, dot);
+    std::string ext = stem.size() == name.size() ? "" : name.substr(stem.size());
     std::string candidate = name;
     for (int n = 2; pathExists(dir + "/" + candidate) || pathExists(dir + "/" + candidate + ".part"); ++n)
-        candidate = name + " (" + std::to_string(n) + ")";
+        candidate = stem + " (" + std::to_string(n) + ")" + ext;
     return candidate;
 }
 
 } // namespace
 
 ImportResult importArchives(const std::function<bool(const ImportProgress&)>& progress) {
+    return importArchivesIn(kSongsDir, kImportedDir, progress);
+}
+
+ImportResult importArchivesIn(const std::string& songsDir, const std::string& importedDir,
+                              const std::function<bool(const ImportProgress&)>& progress) {
     ImportResult result;
     std::vector<std::string> archives;
-    if (DIR* root = opendir(kSongsDir)) {
+    if (DIR* root = opendir(songsDir.c_str())) {
         while (struct dirent* e = readdir(root)) {
             std::string name = e->d_name;
-            if (endsWithNoCase(name, ".osz") && !isDirectory(std::string(kSongsDir) + "/" + name)) archives.push_back(name);
+            if (endsWithNoCase(name, ".osz") && !isDirectory(songsDir + "/" + name)) archives.push_back(name);
         }
         closedir(root);
     }
     std::sort(archives.begin(), archives.end());
     if (archives.empty()) return result;
-    mkdir(kImportedDir, 0777);
+    mkdir(importedDir.c_str(), 0777);
 
     ImportProgress p;
     p.archives = static_cast<int>(archives.size());
@@ -180,9 +189,9 @@ ImportResult importArchives(const std::function<bool(const ImportProgress&)>& pr
         std::string stem = core::sanitizeFileName(file.substr(0, file.size() - 4));
         if (stem.empty()) stem = "beatmap";
         // Reuse a ".part" folder left by an interrupted import instead of piling up new ones.
-        std::string folder = pathExists(std::string(kSongsDir) + "/" + stem + ".part") ? stem : freeName(kSongsDir, stem);
-        std::string partDir = std::string(kSongsDir) + "/" + folder + ".part";
-        std::string zipPath = std::string(kSongsDir) + "/" + file;
+        std::string folder = pathExists(songsDir + "/" + stem + ".part") ? stem : freeName(songsDir, stem);
+        std::string partDir = songsDir + "/" + folder + ".part";
+        std::string zipPath = songsDir + "/" + file;
 
         core::ExtractOptions opt;
         bool stopped = false;
@@ -194,14 +203,14 @@ ImportResult importArchives(const std::function<bool(const ImportProgress&)>& pr
         };
         std::string error;
         bool ok = core::extractArchive(zipPath, partDir, makeDir, opt, &error);
-        std::string finalDir = std::string(kSongsDir) + "/" + folder;
-        if (pathExists(finalDir)) finalDir = std::string(kSongsDir) + "/" + freeName(kSongsDir, folder);
+        std::string finalDir = songsDir + "/" + folder;
+        if (pathExists(finalDir)) finalDir = songsDir + "/" + freeName(songsDir, folder);
         if (ok && std::rename(partDir.c_str(), finalDir.c_str()) != 0) {
             ok = false;
             error = "cannot rename folder";
         }
         if (ok) {
-            std::string moved = std::string(kImportedDir) + "/" + freeName(kImportedDir, file);
+            std::string moved = importedDir + "/" + freeName(importedDir, file, true);
             std::rename(zipPath.c_str(), moved.c_str()); // if this fails the archive simply stays
             ++result.imported;
         } else {
@@ -215,7 +224,12 @@ ImportResult importArchives(const std::function<bool(const ImportProgress&)>& pr
 
 void Settings::load() {
     std::string text;
-    if (!readTextFile(kSettingsPath, text)) return;
+    if (readTextFile(kSettingsPath, text)) parse(text);
+}
+
+void Settings::save() const { writeTextFile(kSettingsPath, serialize()); }
+
+void Settings::parse(const std::string& text) {
     size_t pos = 0;
     while (pos < text.size()) {
         size_t nl = text.find('\n', pos);
@@ -229,12 +243,17 @@ void Settings::load() {
         std::string value = line.substr(eq + 1);
         if (key == "audio_offset_ms") audioOffsetMs = std::clamp(std::atoi(value.c_str()), -300, 300);
         else if (key == "music_volume") musicVolume = std::clamp(static_cast<float>(std::atof(value.c_str())), 0.0f, 1.0f);
+        else if (key == "playfield_scale") playfieldScalePercent = std::clamp(std::atoi(value.c_str()), 50, 62);
+        else if (key == "hit_error_meter") showHitErrorMeter = value == "1";
+        else if (key == "judgement_counts") showJudgementCounts = value == "1";
+        else if (key == "health_with_no_fail") showHealthWhenNoFail = value == "1";
+        else if (key == "buttons_click") buttonsClick = value == "1";
         else if (key == "mods") mods = static_cast<uint32_t>(std::strtoul(value.c_str(), nullptr, 10));
         else if (key == "last_song") lastSong = value;
     }
 }
 
-void Settings::save() const {
+std::string Settings::serialize() const {
     char buf[128];
     std::string out;
     std::snprintf(buf, sizeof(buf), "audio_offset_ms=%d\n", audioOffsetMs);
@@ -243,8 +262,14 @@ void Settings::save() const {
     out += buf;
     std::snprintf(buf, sizeof(buf), "mods=%lu\n", static_cast<unsigned long>(mods));
     out += buf;
+    std::snprintf(buf, sizeof(buf), "playfield_scale=%d\n", playfieldScalePercent);
+    out += buf;
+    out += std::string("hit_error_meter=") + (showHitErrorMeter ? "1" : "0") + "\n";
+    out += std::string("judgement_counts=") + (showJudgementCounts ? "1" : "0") + "\n";
+    out += std::string("health_with_no_fail=") + (showHealthWhenNoFail ? "1" : "0") + "\n";
+    out += std::string("buttons_click=") + (buttonsClick ? "1" : "0") + "\n";
     out += "last_song=" + lastSong + "\n";
-    writeTextFile(kSettingsPath, out);
+    return out;
 }
 
 } // namespace platform

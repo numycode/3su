@@ -23,6 +23,8 @@ if(NOT MSVC)
 endif()
 
 enable_testing()
-add_executable(core_tests tests/test_main.cpp)
+# The storage code is plain stdio/dirent, so it builds on the host too.
+add_executable(core_tests tests/test_main.cpp source/platform/storage.cpp)
+target_include_directories(core_tests PRIVATE source/platform)
 target_link_libraries(core_tests PRIVATE 3su_core)
 add_test(NAME core_tests COMMAND core_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/data)
