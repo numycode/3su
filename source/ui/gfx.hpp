@@ -1,0 +1,78 @@
+#pragma once
+
+// Drawing helpers on top of citro2d, plus the UI theme.
+
+#include <citro2d.h>
+
+#include <string>
+
+namespace ui {
+
+constexpr float kTopWidth = 400.0f;
+constexpr float kBottomWidth = 320.0f;
+constexpr float kScreenHeight = 240.0f;
+
+struct Rgba {
+    float r, g, b, a;
+    constexpr Rgba(float r_ = 1, float g_ = 1, float b_ = 1, float a_ = 1) : r(r_), g(g_), b(b_), a(a_) {}
+    static constexpr Rgba hex(unsigned v, float a = 1.0f) {
+        return Rgba(((v >> 16) & 0xFF) / 255.0f, ((v >> 8) & 0xFF) / 255.0f, (v & 0xFF) / 255.0f, a);
+    }
+    Rgba withAlpha(float na) const { return Rgba(r, g, b, na); }
+    Rgba fade(float f) const { return Rgba(r, g, b, a * f); }
+    u32 packed() const;
+};
+
+Rgba mix(Rgba a, Rgba b, float t); // t=0 -> a, t=1 -> b
+Rgba scaleRgb(Rgba c, float s);
+
+// Original dark theme with a lazer-like feel.
+namespace theme {
+inline constexpr Rgba background = Rgba::hex(0x14151b);
+inline constexpr Rgba backgroundTop = Rgba::hex(0x1b1c25);
+inline constexpr Rgba surface = Rgba::hex(0x22232e);
+inline constexpr Rgba surfaceHigh = Rgba::hex(0x2e3040);
+inline constexpr Rgba text = Rgba::hex(0xf2f2f7);
+inline constexpr Rgba textDim = Rgba::hex(0x9b9db0);
+inline constexpr Rgba accent = Rgba::hex(0xff6fa8);
+inline constexpr Rgba accentAlt = Rgba::hex(0x6fc3ff);
+inline constexpr Rgba great = Rgba::hex(0x66ccff);
+inline constexpr Rgba ok = Rgba::hex(0xb3d944);
+inline constexpr Rgba meh = Rgba::hex(0xffcc22);
+inline constexpr Rgba miss = Rgba::hex(0xed3a4a);
+} // namespace theme
+
+// Frame lifecycle.
+void init();
+void exit();
+void beginFrame();
+void endFrame();
+void beginTop(Rgba clear);
+void beginBottom(Rgba clear);
+
+// Shapes.
+void rect(float x, float y, float w, float h, Rgba c);
+void rectGradientV(float x, float y, float w, float h, Rgba top, Rgba bottom);
+void roundRect(float x, float y, float w, float h, float r, Rgba c);
+void circle(float x, float y, float radius, Rgba c);
+void ring(float x, float y, float radius, float thickness, Rgba c, int segments = 32);
+void arc(float x, float y, float radius, float thickness, float startAngle, float sweep, Rgba c, int segments = 32);
+void line(float x0, float y0, float x1, float y1, float thickness, Rgba c);
+void triangle(float x0, float y0, float x1, float y1, float x2, float y2, Rgba c);
+
+// Text (system font). `align`: 0 left, 1 centre, 2 right. y is the top edge.
+enum class Align { Left, Center, Right };
+void text(const std::string& s, float x, float y, float scale, Rgba c, Align align = Align::Left);
+float textWidth(const std::string& s, float scale);
+float textHeight(float scale); // height of a line of digits at `scale`
+// Draws text centred on (cx, cy).
+void textCentered(const std::string& s, float cx, float cy, float scale, Rgba c);
+// Truncates with "..." to fit maxWidth.
+std::string ellipsize(const std::string& s, float scale, float maxWidth);
+
+// Formatting helpers.
+std::string formatScore(long long score); // 1,234,567
+std::string formatPercent(double v);      // 98.76%
+std::string formatTime(double ms);        // 3:07
+
+} // namespace ui

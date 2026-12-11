@@ -1,0 +1,15 @@
+# devkitPro build output
+build/
+*.3dsx
+*.smdh
+*.elf
+*.map
+*.cia
+
+# Host build
+build-host/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store

@@ -1,0 +1,24 @@
+# Host build for the portable core and its tests.
+# The 3DS build uses the devkitPro Makefile instead.
+cmake_minimum_required(VERSION 3.16)
+project(3su_core CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+add_library(3su_core STATIC
+    source/core/beatmap.cpp
+    source/core/curve.cpp
+    source/core/difficulty.cpp
+    source/core/gameplay.cpp
+    source/core/score.cpp
+)
+target_include_directories(3su_core PUBLIC source/core)
+if(NOT MSVC)
+    target_compile_options(3su_core PRIVATE -Wall -Wextra)
+endif()
+
+enable_testing()
+add_executable(core_tests tests/test_main.cpp)
+target_link_libraries(core_tests PRIVATE 3su_core)
+add_test(NAME core_tests COMMAND core_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/data)

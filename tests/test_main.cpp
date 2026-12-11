@@ -1,0 +1,293 @@
+// Host-side tests for the portable core. Build with CMake (see README).
+
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+#include "beatmap.hpp"
+#include "curve.hpp"
+#include "difficulty.hpp"
+#include "gameplay.hpp"
+
+namespace {
+
+int g_failures = 0;
+int g_checks = 0;
+
+#define CHECK(cond)                                                                   \
+    do {                                                                              \
+        ++g_checks;                                                                   \
+        if (!(cond)) {                                                                \
+            ++g_failures;                                                             \
+            std::printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);             \
+        }                                                                             \
+    } while (0)
+
+#define CHECK_NEAR(a, b, eps)                                                         \
+    do {                                                                              \
+        ++g_checks;                                                                   \
+        double va = (a), vb = (b);                                                    \
+        if (std::fabs(va - vb) > (eps)) {                                             \
+            ++g_failures;                                                             \
+            std::printf("  FAIL %s:%d: %s = %f, expected %f\n", __FILE__, __LINE__, #a, va, vb); \
+        }                                                                             \
+    } while (0)
+
+std::string readFile(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
+}
+
+std::string g_dataDir = "tests/data";
+
+core::Beatmap loadTestMap() {
+    core::Beatmap m;
+    std::string err;
+    bool ok = core::parseBeatmap(readFile(g_dataDir + "/test_map.osu"), m, &err);
+    if (!ok) std::printf("  parse error: %s\n", err.c_str());
+    CHECK(ok);
+    return m;
+}
+
+void testParse() {
+    std::printf("parse\n");
+    core::Beatmap m = loadTestMap();
+    CHECK(m.formatVersion == 14);
+    CHECK(m.title == "Test Pattern");
+    CHECK(m.artist == "3su test suite");
+    CHECK(m.version == "Unit");
+    CHECK(m.audioFilename == "audio.mp3");
+    CHECK(m.backgroundFile == "bg.jpg");
+    CHECK_NEAR(m.circleSize, 4.0, 1e-6);
+    CHECK_NEAR(m.ar(), 9.0, 1e-6);
+    CHECK(m.objects.size() == 10);
+    CHECK(m.circleCount == 5 && m.sliderCount == 4 && m.spinnerCount == 1);
+    CHECK(m.timingPoints.size() == 2);
+    CHECK(m.comboColors.size() == 2);
+    CHECK_NEAR(m.sliderVelocityAt(4000), 1.0, 1e-9);
+    CHECK_NEAR(m.sliderVelocityAt(5000), 2.0, 1e-9);
+    CHECK_NEAR(m.beatLengthAt(0), 500.0, 1e-9);
+}
+
+void testMetadataOnly() {
+    std::printf("metadata only\n");
+    core::Beatmap m;
+    core::ParseOptions opt;
+    opt.metadataOnly = true;
+    CHECK(core::parseBeatmap(readFile(g_dataDir + "/test_map.osu"), m, nullptr, opt));
+    CHECK(m.objects.empty());
+    CHECK(m.circleCount + m.sliderCount + m.spinnerCount == 10);
+    CHECK_NEAR(m.firstTimeMs, 1000.0, 1e-9);
+    CHECK_NEAR(m.lastTimeMs, 9100.0, 1e-9);
+}
+
+void testRejects() {
+    std::printf("rejects\n");
+    core::Beatmap m;
+    std::string err;
+    CHECK(!core::parseBeatmap("not a beatmap", m, &err));
+    CHECK(!core::parseBeatmap("osu file format v14\n[General]\nMode: 3\n[HitObjects]\n1,1,1,1,0\n", m, &err));
+    CHECK(err == "not a standard-mode map");
+}
+
+void testSliders() {
+    std::printf("sliders\n");
+    core::Beatmap m = loadTestMap();
+    const auto& lin = m.objects[3];
+    CHECK(lin.type == core::ObjectType::Slider);
+    CHECK_NEAR(lin.spanDuration, 500.0, 1e-6);
+    CHECK_NEAR(lin.endTime, 3000.0, 1e-6);
+    CHECK_NEAR(lin.pathLength.back(), 140.0, 1e-3);
+    CHECK_NEAR(lin.endPos().x, 240.0, 1e-3);
+    CHECK(lin.ticks.empty());
+
+    const auto& rep = m.objects[4];
+    CHECK(rep.slides == 2);
+    CHECK_NEAR(rep.endTime, 4500.0, 1e-6);
+    CHECK(rep.repeatTimes.size() == 1);
+    CHECK_NEAR(rep.pathLength.back(), 140.0, 1e-2);
+    CHECK_NEAR(rep.endPos().x, rep.pos.x, 1e-3); // even slides end at the head
+
+    const auto& circ = m.objects[6];
+    CHECK(circ.curveType == core::CurveType::PerfectCircle);
+    CHECK_NEAR(circ.spanDuration, 250.0, 1e-6); // SV x2
+    CHECK_NEAR(circ.pathLength.back(), 140.0, 1e-2);
+    // The arc bulges upwards (towards y = 20).
+    core::Vec2 mid = core::pathPositionAt(circ.path, circ.pathLength, 0.5f);
+    CHECK(mid.y < 50.0f);
+
+    const auto& cat = m.objects[7];
+    CHECK(cat.curveType == core::CurveType::Catmull);
+    CHECK_NEAR(cat.pathLength.back(), 70.0, 1e-2);
+
+    // Ball position: half way through the first span of the linear slider.
+    core::Vec2 ball = core::sliderBallPosition(lin, 2750.0);
+    CHECK_NEAR(ball.x, 170.0, 0.5);
+    // Repeat slider is back at the head at the end.
+    core::Vec2 back = core::sliderBallPosition(rep, 4500.0);
+    CHECK_NEAR(back.x, rep.pos.x, 0.5);
+}
+
+void testTicks() {
+    std::printf("ticks\n");
+    core::Beatmap m;
+    std::string map =
+        "osu file format v14\n[General]\nMode: 0\n[Difficulty]\nCircleSize:4\nOverallDifficulty:5\n"
+        "SliderMultiplier:1\nSliderTickRate:2\n[TimingPoints]\n0,1000,4,1,0,100,1,0\n"
+        "[HitObjects]\n0,0,0,2,0,L|400:0,2,400\n";
+    CHECK(core::parseBeatmap(map, m));
+    const auto& s = m.objects[0];
+    // velocity 0.1 px/ms, 4000 ms per span; tick every 50 px -> 7 ticks per span.
+    CHECK_NEAR(s.spanDuration, 4000.0, 1e-6);
+    CHECK(s.ticks.size() == 14);
+    for (size_t i = 1; i < s.ticks.size(); ++i) CHECK(s.ticks[i].time > s.ticks[i - 1].time);
+    CHECK_NEAR(s.ticks[0].time, 500.0, 1e-6);
+    CHECK_NEAR(s.ticks[7].time, 4500.0, 1e-6); // first tick of the reversed span
+}
+
+void testCombos() {
+    std::printf("combos and stacking\n");
+    core::Beatmap m = loadTestMap();
+    int numbers[] = {1, 2, 3, 1, 2, 0, 1, 2, 1, 2};
+    int indices[] = {0, 0, 0, 1, 1, 1, 2, 2, 3, 3};
+    for (int i = 0; i < 10; ++i) {
+        CHECK(m.objects[i].comboNumber == numbers[i]);
+        CHECK(m.objects[i].comboIndex == indices[i]);
+    }
+    CHECK(m.objects[8].stackHeight == 1);
+    CHECK(m.objects[9].stackHeight == 0);
+    CHECK(m.objects[8].pos.x < m.objects[9].pos.x);
+    CHECK(core::maxComboOf(m) == 15);
+}
+
+void testDifficulty() {
+    std::printf("difficulty\n");
+    auto d = core::computeDifficulty(4.0, 9.0, 8.0);
+    CHECK_NEAR(d.preempt, 600.0, 1e-6);
+    CHECK_NEAR(d.window300, 32.0, 1e-6);
+    CHECK_NEAR(d.window100, 76.0, 1e-6);
+    CHECK_NEAR(d.window50, 120.0, 1e-6);
+    CHECK_NEAR(d.radius, 36.48, 1e-6);
+    auto d5 = core::computeDifficulty(5.0, 5.0, 5.0);
+    CHECK_NEAR(d5.preempt, 1200.0, 1e-6);
+    auto d0 = core::computeDifficulty(5.0, 0.0, 5.0);
+    CHECK_NEAR(d0.preempt, 1800.0, 1e-6);
+}
+
+void runInputs(core::Gameplay& g, const std::vector<core::GameInput>& inputs, double endTime) {
+    for (const auto& in : inputs) g.handle(in);
+    g.update(endTime);
+}
+
+void testAutoplay() {
+    std::printf("autoplay\n");
+    core::Beatmap m = loadTestMap();
+    core::Gameplay g;
+    g.load(m);
+    runInputs(g, core::generateAutoplay(m), m.lastObjectEndTime() + 1000.0);
+    const auto& s = g.score();
+    CHECK(g.finished());
+    CHECK(s.great == 10);
+    CHECK(s.miss == 0);
+    CHECK(s.maxCombo == core::maxComboOf(m));
+    CHECK_NEAR(s.accuracy(), 1.0, 1e-9);
+    CHECK(s.score == 1000000);
+    CHECK(s.rank() == core::Rank::SS);
+}
+
+void testNoInput() {
+    std::printf("no input\n");
+    core::Beatmap m = loadTestMap();
+    core::Gameplay g;
+    core::GameplayOptions opt;
+    opt.noFail = true;
+    g.load(m, opt);
+    g.update(m.lastObjectEndTime() + 1000.0);
+    const auto& s = g.score();
+    CHECK(g.finished());
+    CHECK(s.miss == 10);
+    CHECK(s.maxCombo == 0);
+    CHECK(s.score == 0);
+    CHECK(s.rank() == core::Rank::D);
+}
+
+void testFail() {
+    std::printf("fail\n");
+    core::Beatmap m = loadTestMap();
+    core::Gameplay g;
+    g.load(m);
+    g.update(m.lastObjectEndTime() + 1000.0);
+    CHECK(g.failed());
+}
+
+void testTiming() {
+    std::printf("hit windows\n");
+    core::Beatmap m = loadTestMap();
+    core::Vec2 p = m.objects[0].pos;
+    struct Case { double offset; core::Judgement expected; };
+    Case cases[] = {
+        {0.0, core::Judgement::Great},  {-32.0, core::Judgement::Great}, {40.0, core::Judgement::Ok},
+        {-100.0, core::Judgement::Meh}, {-200.0, core::Judgement::Miss},
+    };
+    for (const auto& c : cases) {
+        core::Gameplay g;
+        g.load(m);
+        g.handle({core::GameInput::Kind::PenDown, 1000.0 + c.offset, p});
+        CHECK(g.states()[0].result == c.expected);
+    }
+    // Way too early: ignored, then times out as a miss.
+    core::Gameplay g;
+    g.load(m);
+    g.handle({core::GameInput::Kind::PenDown, 1000.0 - 500.0, p});
+    CHECK(g.states()[0].result == core::Judgement::None);
+    // Outside the circle: ignored.
+    g.handle({core::GameInput::Kind::PenUp, 990.0, p});
+    g.handle({core::GameInput::Kind::PenDown, 1000.0, p + core::Vec2{60.0f, 0.0f}});
+    CHECK(g.states()[0].result == core::Judgement::None);
+    // A button press while touching counts as a click.
+    g.handle({core::GameInput::Kind::PenMove, 1005.0, p});
+    g.handle({core::GameInput::Kind::ButtonDown, 1010.0, {}});
+    CHECK(g.states()[0].result == core::Judgement::Great);
+    CHECK_NEAR(g.hitEvents().back().offset, 10.0, 1e-9);
+}
+
+void testSliderBreak() {
+    std::printf("slider break\n");
+    core::Beatmap m = loadTestMap();
+    // Hit the repeat slider's head, then lift: the repeat is missed, the slider is not a Great.
+    const auto& o = m.objects[4];
+    core::Gameplay g;
+    core::GameplayOptions opt;
+    opt.noFail = true;
+    g.load(m, opt);
+    g.handle({core::GameInput::Kind::PenDown, o.time, o.pos});
+    g.handle({core::GameInput::Kind::PenUp, o.time + 50.0, o.pos});
+    g.update(o.endTime + 1.0);
+    CHECK(g.states()[4].headHit);
+    CHECK(g.states()[4].result == core::Judgement::Meh);
+    CHECK(g.score().combo == 0);
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    if (argc > 1) g_dataDir = argv[1];
+    testParse();
+    testMetadataOnly();
+    testRejects();
+    testSliders();
+    testTicks();
+    testCombos();
+    testDifficulty();
+    testAutoplay();
+    testNoInput();
+    testFail();
+    testTiming();
+    testSliderBreak();
+    std::printf("%d checks, %d failures\n", g_checks, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

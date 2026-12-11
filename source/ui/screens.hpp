@@ -1,0 +1,117 @@
+#pragma once
+
+#include <3ds.h>
+
+#include <string>
+#include <vector>
+
+#include "audio.hpp"
+#include "beatmap.hpp"
+#include "gameplay.hpp"
+#include "input.hpp"
+#include "storage.hpp"
+
+namespace ui {
+
+enum class ScreenId { SongSelect, Play, Results, Quit };
+
+struct Pointer {
+    bool down = false;     // touched this frame (edge)
+    bool held = false;
+    bool released = false; // let go this frame (edge)
+    float x = 0, y = 0;
+};
+
+struct FrameInput {
+    u32 down = 0, held = 0, repeat = 0;
+    Pointer touch;
+};
+
+struct PlayResult {
+    core::ScoreState score;
+    std::vector<double> hitOffsets;
+    bool failed = false;
+    bool autoplay = false;
+    int maxComboPossible = 0;
+};
+
+struct AppContext {
+    platform::Settings settings;
+    platform::ScanResult library;
+    platform::AudioStream music;
+    platform::InputSampler input;
+    bool audioOk = false;
+    int selected = 0;           // index into library.songs
+    PlayResult lastResult;
+    std::string message;        // one-line error shown on song select
+};
+
+class SongSelectScreen {
+public:
+    void enter(AppContext& ctx);
+    ScreenId update(AppContext& ctx, const FrameInput& in);
+    void draw(AppContext& ctx);
+
+private:
+    void select(AppContext& ctx, int index);
+    void updatePreview(AppContext& ctx);
+
+    float scroll_ = 0.0f;
+    u64 selectTick_ = 0;
+    bool previewPending_ = false;
+    std::vector<std::string> titleCache_;
+    std::vector<std::string> subCache_;
+};
+
+class PlayScreen {
+public:
+    bool load(AppContext& ctx, const platform::SongEntry& song, std::string* error);
+    ScreenId update(AppContext& ctx, const FrameInput& in);
+    void draw(AppContext& ctx);
+    void leave(AppContext& ctx);
+
+private:
+    enum class State { Playing, Paused, Failed, Finished };
+
+    double gameTimeAt(u64 tick, const AppContext& ctx) const;
+    void feedInputs(AppContext& ctx);
+    void togglePause(AppContext& ctx, bool pause);
+    void restart(AppContext& ctx);
+    void finish(AppContext& ctx);
+    void skipIntro(AppContext& ctx);
+    bool canSkip() const;
+
+    void drawPlayfield(AppContext& ctx);
+    void drawHud(AppContext& ctx);
+    void drawPauseMenu();
+
+    const platform::SongEntry* song_ = nullptr;
+    core::Beatmap map_;
+    core::Gameplay game_;
+    platform::GameClock clock_;
+    std::vector<core::GameInput> autoInputs_;
+    size_t autoIndex_ = 0;
+    std::vector<platform::RawInput> raw_;
+    State state_ = State::Playing;
+    bool musicStarted_ = false;
+    bool autoplay_ = false;
+    double now_ = 0.0;
+    double startTime_ = 0.0;
+    double endTime_ = 0.0;
+    u64 stateTick_ = 0;
+    int pauseChoice_ = 0;
+    size_t drawStart_ = 0;
+    core::Vec2 cursor_;
+    bool cursorVisible_ = false;
+    float shownHealth_ = 1.0f;
+    int lastCombo_ = 0;
+    double comboPulse_ = -1e9;
+};
+
+class ResultsScreen {
+public:
+    ScreenId update(AppContext& ctx, const FrameInput& in);
+    void draw(AppContext& ctx);
+};
+
+} // namespace ui

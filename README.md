@@ -1,0 +1,124 @@
+# 3su
+
+A free and open-source circle-clicking rhythm game for the Nintendo 3DS family
+(homebrew, devkitPro/libctru). It plays standard-mode `.osu` beatmaps that you
+copy to the SD card. You tap circles on the bottom screen with the stylus;
+the top screen shows the HUD. Multiplayer with friends is planned (see the roadmap).
+
+3su is an independent project. It is not affiliated with or endorsed by ppy or
+osu!, and it ships no beatmaps, music, skins or sounds from osu!.
+
+## Status
+
+Early. Today it has:
+
+- A `.osu` parser for standard mode: metadata, difficulty, timing points, combo colours,
+  circles, sliders (linear, bezier, perfect circle, catmull, repeats, ticks) and spinners,
+  plus stacking.
+- Gameplay rules: hit windows from OD, approach from AR, note lock, slider tracking with
+  ticks/repeats/tail, spinners, combo, accuracy, HP and fail, standardised score out of 1,000,000.
+- An input thread that polls the touch screen and buttons about every millisecond and
+  timestamps them, so judgement does not depend on the 60 fps frame rate.
+- Music streaming through NDSP (MP3 via mpg123, Ogg Vorbis via Tremor). The game clock
+  comes from the DSP sample position, smoothed with the system tick.
+- A dark UI with a lazer-like feel: song-select carousel with preview audio, gameplay HUD
+  (score, accuracy, combo, HP, hit-error meter, progress), pause menu, results with
+  unstable rate.
+- Auto and No Fail mods, a global audio offset, and intro skip.
+
+It builds, and the core passes its host tests. It has not been run on hardware or in an
+emulator yet, so expect rough edges.
+
+## Playing
+
+1. Copy `3su.3dsx` to `sdmc:/3ds/`.
+2. Make sure `sdmc:/3ds/dspfirm.cdc` exists (dump it with DSP1). Without it there is no sound.
+3. Put beatmaps in `sdmc:/3ds/3su/songs/`, one folder per song, containing the `.osu`
+   files and the audio. A `.osz` file is a zip: extract it into a folder for now.
+4. Launch 3su from the Homebrew Launcher.
+
+Audio must be MP3 or Ogg Vorbis. Settings are stored in `sdmc:/3ds/3su/settings.ini`.
+
+### Controls
+
+| Where | Input | Action |
+| --- | --- | --- |
+| Song select | D-pad up/down | Previous/next difficulty |
+| Song select | D-pad left/right | Previous/next song |
+| Song select | A or touch Play | Play |
+| Song select | X / Y | Toggle Auto / No Fail |
+| Song select | L / R | Audio offset -5 / +5 ms |
+| Song select | START | Exit |
+| Playing | Stylus | Tap circles, follow sliders, spin spinners |
+| Playing | Any face button, D-pad, L or R while the stylus touches | Extra click at the stylus position (for streams) |
+| Playing | SELECT | Skip the intro |
+| Playing | START | Pause (Continue, Retry, Quit) |
+| Results | X / B | Retry / Back |
+
+## Building
+
+### 3DS build
+
+With devkitPro installed (`3ds-dev` group, plus `3ds-mpg123` and `3ds-libvorbisidec`):
+
+```sh
+make
+```
+
+Or with Docker and no local install:
+
+```sh
+tools/build-3ds.sh -j4
+```
+
+Both produce `3su.3dsx`.
+
+### Core tests (host)
+
+The gameplay core in `source/core/` has no 3DS dependencies and is tested on the host:
+
+```sh
+cmake -S . -B build-host
+cmake --build build-host
+ctest --test-dir build-host --output-on-failure
+```
+
+CI runs both builds on every push (`.github/workflows/build.yml`).
+
+## Layout
+
+```
+source/
+  core/       portable: .osu parser, slider curves, difficulty, gameplay rules, scoring
+  platform/   3DS: audio streaming and game clock, input sampler thread, SD storage, settings
+  ui/         citro2d drawing helpers, theme, song select, gameplay, results
+  main.cpp    screen loop
+tests/        host tests and a hand-written test map
+tools/        build helpers
+resources/    third-party assets with their own licenses (none yet)
+```
+
+## Roadmap
+
+1. Toolchain and clock: verify audio sync on an old 3DS.
+2. Circles: measure frame time on an old 3DS with dense maps.
+3. Full standard mode polish: slider render-to-texture for speed, hit sounds, kiai effects.
+4. Song select and loading: `.osz` extraction, metadata cache, background images, sorting and search.
+5. Calibration: tap-along offset wizard, touch alignment, per-map offset.
+6. Default skin and sounds.
+7. Local multiplayer over UDS: lobby, map MD5 check, synced start, live scoreboard, results.
+8. Online multiplayer through a small relay server, room codes.
+9. PC packer tool: `.osz` to a console-friendly pack (DSP-ADPCM audio, scaled images).
+10. Release builds: `.3dsx` and `.cia`.
+
+## Legal
+
+- Beatmaps belong to their mappers and the music to its rights holders. Players supply
+  their own; 3su ships none.
+- 3su reads the documented `.osu` file format. It uses no osu! code, names or branding.
+- Third-party assets, if any are added, live in `resources/` under their own licenses.
+  See [resources/README.md](resources/README.md).
+
+## License
+
+The code is under the license in [LICENSE](LICENSE).

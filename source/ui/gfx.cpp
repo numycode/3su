@@ -1,0 +1,222 @@
+#include "gfx.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace ui {
+namespace {
+
+C3D_RenderTarget* g_top = nullptr;
+C3D_RenderTarget* g_bottom = nullptr;
+C2D_TextBuf g_textBuf = nullptr;
+C2D_TextBuf g_measureBuf = nullptr;
+constexpr float kPi = 3.14159265358979f;
+constexpr float kDepth = 0.5f;
+
+} // namespace
+
+u32 Rgba::packed() const {
+    auto c = [](float v) { return static_cast<u8>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
+    return C2D_Color32(c(r), c(g), c(b), c(a));
+}
+
+Rgba mix(Rgba a, Rgba b, float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    return Rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t);
+}
+
+Rgba scaleRgb(Rgba c, float s) { return Rgba(c.r * s, c.g * s, c.b * s, c.a); }
+
+void init() {
+    gfxInitDefault();
+    C3D_Init(C3D_DEFAULT_CMDBUF_SIZE * 2);
+    C2D_Init(8192);
+    C2D_Prepare();
+    g_top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
+    g_bottom = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
+    g_textBuf = C2D_TextBufNew(8192);
+    g_measureBuf = C2D_TextBufNew(512);
+}
+
+void exit() {
+    C2D_TextBufDelete(g_measureBuf);
+    C2D_TextBufDelete(g_textBuf);
+    C2D_Fini();
+    C3D_Fini();
+    gfxExit();
+}
+
+void beginFrame() {
+    C2D_TextBufClear(g_textBuf);
+    C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+}
+
+void endFrame() { C3D_FrameEnd(0); }
+
+void beginTop(Rgba clear) {
+    C2D_TargetClear(g_top, clear.packed());
+    C2D_SceneBegin(g_top);
+}
+
+void beginBottom(Rgba clear) {
+    C2D_TargetClear(g_bottom, clear.packed());
+    C2D_SceneBegin(g_bottom);
+}
+
+void rect(float x, float y, float w, float h, Rgba c) {
+    if (w <= 0 || h <= 0 || c.a <= 0.0f) return;
+    C2D_DrawRectSolid(x, y, kDepth, w, h, c.packed());
+}
+
+void rectGradientV(float x, float y, float w, float h, Rgba top, Rgba bottom) {
+    u32 t = top.packed(), b = bottom.packed();
+    C2D_DrawRectangle(x, y, kDepth, w, h, t, t, b, b);
+}
+
+void triangle(float x0, float y0, float x1, float y1, float x2, float y2, Rgba c) {
+    u32 p = c.packed();
+    C2D_DrawTriangle(x0, y0, p, x1, y1, p, x2, y2, p, kDepth);
+}
+
+static void quarterFan(float cx, float cy, float r, float startAngle, Rgba c) {
+    const int seg = 5;
+    u32 p = c.packed();
+    float step = (kPi / 2.0f) / seg;
+    for (int i = 0; i < seg; ++i) {
+        float a0 = startAngle + step * i, a1 = a0 + step;
+        C2D_DrawTriangle(cx, cy, p, cx + std::cos(a0) * r, cy + std::sin(a0) * r, p, cx + std::cos(a1) * r,
+                         cy + std::sin(a1) * r, p, kDepth);
+    }
+}
+
+void roundRect(float x, float y, float w, float h, float r, Rgba c) {
+    if (c.a <= 0.0f) return;
+    r = std::min(r, std::min(w, h) / 2.0f);
+    if (r <= 0.5f) {
+        rect(x, y, w, h, c);
+        return;
+    }
+    rect(x + r, y, w - 2 * r, h, c);
+    rect(x, y + r, r, h - 2 * r, c);
+    rect(x + w - r, y + r, r, h - 2 * r, c);
+    quarterFan(x + r, y + r, r, kPi, c);
+    quarterFan(x + w - r, y + r, r, 1.5f * kPi, c);
+    quarterFan(x + w - r, y + h - r, r, 0.0f, c);
+    quarterFan(x + r, y + h - r, r, 0.5f * kPi, c);
+}
+
+void circle(float x, float y, float radius, Rgba c) {
+    if (radius <= 0.0f || c.a <= 0.0f) return;
+    C2D_DrawCircleSolid(x, y, kDepth, radius, c.packed());
+}
+
+void arc(float x, float y, float radius, float thickness, float startAngle, float sweep, Rgba c, int segments) {
+    if (radius <= 0.0f || thickness <= 0.0f || c.a <= 0.0f) return;
+    u32 p = c.packed();
+    float inner = std::max(0.0f, radius - thickness);
+    int seg = std::max(2, static_cast<int>(segments * std::fabs(sweep) / (2.0f * kPi)));
+    float step = sweep / seg;
+    float ca = std::cos(startAngle), sa = std::sin(startAngle);
+    for (int i = 0; i < seg; ++i) {
+        float a1 = startAngle + step * (i + 1);
+        float cb = std::cos(a1), sb = std::sin(a1);
+        float ox0 = x + ca * radius, oy0 = y + sa * radius;
+        float ix0 = x + ca * inner, iy0 = y + sa * inner;
+        float ox1 = x + cb * radius, oy1 = y + sb * radius;
+        float ix1 = x + cb * inner, iy1 = y + sb * inner;
+        C2D_DrawTriangle(ox0, oy0, p, ix0, iy0, p, ox1, oy1, p, kDepth);
+        C2D_DrawTriangle(ix0, iy0, p, ix1, iy1, p, ox1, oy1, p, kDepth);
+        ca = cb;
+        sa = sb;
+    }
+}
+
+void ring(float x, float y, float radius, float thickness, Rgba c, int segments) {
+    arc(x, y, radius, thickness, 0.0f, 2.0f * kPi, c, segments);
+}
+
+void line(float x0, float y0, float x1, float y1, float thickness, Rgba c) {
+    u32 p = c.packed();
+    C2D_DrawLine(x0, y0, p, x1, y1, p, thickness, kDepth);
+}
+
+void text(const std::string& s, float x, float y, float scale, Rgba c, Align align) {
+    if (s.empty() || c.a <= 0.0f) return;
+    C2D_Text t;
+    C2D_TextParse(&t, g_textBuf, s.c_str());
+    C2D_TextOptimize(&t);
+    u32 flags = C2D_WithColor;
+    if (align == Align::Center) flags |= C2D_AlignCenter;
+    else if (align == Align::Right) flags |= C2D_AlignRight;
+    C2D_DrawText(&t, flags, x, y, kDepth, scale, scale, c.packed());
+}
+
+float textWidth(const std::string& s, float scale) {
+    if (s.empty()) return 0.0f;
+    C2D_TextBufClear(g_measureBuf);
+    C2D_Text t;
+    C2D_TextParse(&t, g_measureBuf, s.c_str());
+    float w = 0.0f, h = 0.0f;
+    C2D_TextGetDimensions(&t, scale, scale, &w, &h);
+    return w;
+}
+
+float textHeight(float scale) {
+    static float unit = 0.0f;
+    if (unit <= 0.0f) {
+        C2D_TextBufClear(g_measureBuf);
+        C2D_Text t;
+        C2D_TextParse(&t, g_measureBuf, "0");
+        float w = 0.0f;
+        C2D_TextGetDimensions(&t, 1.0f, 1.0f, &w, &unit);
+        if (unit <= 0.0f) unit = 30.0f;
+    }
+    return unit * scale;
+}
+
+void textCentered(const std::string& s, float cx, float cy, float scale, Rgba c) {
+    text(s, cx, cy - textHeight(scale) * 0.5f, scale, c, Align::Center);
+}
+
+std::string ellipsize(const std::string& s, float scale, float maxWidth) {
+    if (textWidth(s, scale) <= maxWidth) return s;
+    std::string cut = s;
+    while (!cut.empty()) {
+        // Drop one UTF-8 code point.
+        size_t i = cut.size() - 1;
+        while (i > 0 && (static_cast<unsigned char>(cut[i]) & 0xC0) == 0x80) --i;
+        cut.erase(i);
+        if (textWidth(cut + "...", scale) <= maxWidth) return cut + "...";
+    }
+    return "...";
+}
+
+std::string formatScore(long long score) {
+    char raw[32];
+    std::snprintf(raw, sizeof(raw), "%07lld", score);
+    std::string digits(raw), out;
+    int n = static_cast<int>(digits.size());
+    for (int i = 0; i < n; ++i) {
+        out += digits[i];
+        int left = n - i - 1;
+        if (left > 0 && left % 3 == 0) out += ',';
+    }
+    return out;
+}
+
+std::string formatPercent(double v) {
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%.2f%%", v * 100.0);
+    return buf;
+}
+
+std::string formatTime(double ms) {
+    if (ms < 0) ms = 0;
+    int total = static_cast<int>(ms / 1000.0);
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%d:%02d", total / 60, total % 60);
+    return buf;
+}
+
+} // namespace ui
