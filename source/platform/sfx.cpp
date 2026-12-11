@@ -114,8 +114,17 @@ const Sound* Sfx::skinSound(const std::string& name) {
         }
     }
     if (!s.data) {
+        // Bundled CC BY-NC samples in RomFS (resources/osu-resources).
+        std::string bundled = core::bundledSoundPath(name);
+        if (!bundled.empty()) s = loadFile("romfs:/" + bundled);
+    }
+    if (!s.data) {
         core::PcmSample p;
         if (core::synthesizeDefault(name, p)) s = toSound(p);
+    }
+    if (!s.data && name.rfind("rank-", 0) == 0) {
+        const Sound* confirm = skinSound("menu-confirm");
+        if (confirm) s = *confirm; // shares the buffer; skin sounds live until exit
     }
     Sound& slot = skin_[name];
     slot = s;

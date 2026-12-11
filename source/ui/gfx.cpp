@@ -38,6 +38,7 @@ void init() {
     C3D_Init(C3D_DEFAULT_CMDBUF_SIZE * 2);
     C2D_Init(kMaxObjects);
     C2D_Prepare();
+    C2D_SetTintMode(C2D_TintMult); // image tints multiply (see image() and sprite())
     g_top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
     g_bottom = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
     g_textBuf = C2D_TextBufNew(8192);
@@ -184,11 +185,24 @@ void skewRect(float x, float y, float w, float h, float skew, Rgba c) {
     g_vertices += 6;
 }
 
+// Images use citro2d's multiply tint mode (set in init): dimming towards
+// black is a multiply by grey.
 void image(const C2D_Image& img, float x, float y, float alpha, float dim, float scale) {
     if (alpha <= 0.0f || dim >= 1.0f) return;
+    float k = 1.0f - std::clamp(dim, 0.0f, 1.0f);
     C2D_ImageTint tint;
-    C2D_PlainImageTint(&tint, C2D_Color32f(0, 0, 0, std::clamp(alpha, 0.0f, 1.0f)), std::clamp(dim, 0.0f, 1.0f));
+    C2D_PlainImageTint(&tint, C2D_Color32f(k, k, k, std::clamp(alpha, 0.0f, 1.0f)), 1.0f);
     C2D_DrawImageAt(img, x, y, kDepth, &tint, scale, scale);
+    g_vertices += 6;
+}
+
+void sprite(const C2D_Image& img, float cx, float cy, float w, float h, float angle, Rgba c) {
+    if (c.a <= 0.0f || w <= 0.0f || h <= 0.0f) return;
+    C2D_ImageTint tint;
+    C2D_PlainImageTint(&tint, C2D_Color32f(std::clamp(c.r, 0.0f, 1.0f), std::clamp(c.g, 0.0f, 1.0f),
+                                           std::clamp(c.b, 0.0f, 1.0f), std::clamp(c.a, 0.0f, 1.0f)),
+                       1.0f);
+    C2D_DrawImageAtRotated(img, cx, cy, kDepth, angle, &tint, w / img.subtex->width, h / img.subtex->height);
     g_vertices += 6;
 }
 

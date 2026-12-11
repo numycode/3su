@@ -6,7 +6,10 @@ copy to the SD card. You tap circles on the bottom screen with the stylus;
 the top screen shows the HUD. Multiplayer with friends is planned (see the roadmap).
 
 3su is an independent project. It is not affiliated with or endorsed by ppy or
-osu!, and it ships no beatmaps, music, skins or sounds from osu!.
+osu!. It ships no beatmaps or music. The default gameplay sounds and hit circle
+textures are an unmodified subset of a CC BY-NC 4.0 resource set, kept in
+[resources/osu-resources/](resources/osu-resources/README.md) with its licence and
+attribution, and no logos or other branding.
 
 ## Status
 
@@ -33,8 +36,11 @@ Early. Today it has:
   into results and song select.
 - Hit sounds and menu sounds. A beatmap's own samples are used first (custom sample
   sets, per-object and per-slider-edge banks, volumes and file names, as lazer reads
-  them), then any sounds you put in `sdmc:/3ds/3su/skin/`, then 3su's own built-in
-  sounds, which are synthesized when the game starts (no third-party audio is bundled).
+  them), then any sounds you put in `sdmc:/3ds/3su/skin/`, then the bundled CC BY-NC
+  set (see Legal), then 3su's own synthesized sounds.
+- Skinned hit circles, approach circles, combo numbers, slider balls, follow circles,
+  ticks, reverse arrows and cursor from `sdmc:/3ds/3su/skin/` (`name@2x.png` or
+  `name.png`) or the bundled set, with procedural drawing as the fallback.
 - Beatmap background images (JPEG or PNG) behind song select, gameplay and results,
   decoded on a worker thread and cross-faded; dimmed during play and lighter in breaks.
 - Mods with lazer's rules and score multipliers: Easy (with two extra lives), No Fail,
@@ -63,8 +69,11 @@ Audio must be MP3 or Ogg Vorbis. Settings are stored in `sdmc:/3ds/3su/settings.
 
 To use other default hit sounds, put them in `sdmc:/3ds/3su/skin/` named like
 `normal-hitnormal.wav`, `soft-hitwhistle.wav`, `drum-hitclap.ogg`, `normal-slidertick.wav`,
-`spinnerbonus.wav`, `combobreak.wav` or `menu-confirm.wav` (WAV, Ogg or MP3). Any sound
-missing there falls back to the built-in one. See [resources/README.md](resources/README.md)
+`spinnerbonus.wav`, `combobreak.wav` or `menu-confirm.wav` (WAV, Ogg or MP3), and textures
+named like `hitcircle@2x.png`, `hitcircleoverlay@2x.png`, `approachcircle@2x.png`,
+`sliderb0@2x.png`, `sliderfollowcircle@2x.png`, `sliderscorepoint@2x.png`,
+`reversearrow@2x.png`, `cursor@2x.png` and `default-0@2x.png` to `default-9@2x.png`.
+Anything missing there falls back to the bundled one. See [resources/README.md](resources/README.md)
 for sound sets with their own licences.
 
 ### Controls
@@ -149,7 +158,8 @@ source/
   main.cpp    screen loop
 tests/        host tests and a hand-written test map
 tools/        build helpers
-resources/    third-party assets with their own licenses (none yet)
+resources/    third-party assets with their own licenses; osu-resources/ is packed
+              into the .3dsx RomFS
 ```
 
 ## Roadmap
@@ -173,9 +183,14 @@ resources/    third-party assets with their own licenses (none yet)
   MIT-licensed osu!lazer source; attribution and the licence text are in
   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). It uses no osu! names, logos or
   branding in the app itself.
-- Third-party assets, if any are added, live in `resources/` under their own licenses.
+- Third-party assets live in `resources/` under their own licenses, not the code license.
+  The bundled sounds and textures in `resources/osu-resources/` are © ppy Pty Ltd under
+  [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), unmodified (scaled at
+  run time). Because they are packed into the `.3dsx`, builds as a whole may only be
+  shared non-commercially, with that attribution and licence kept. 3su is never sold.
   See [resources/README.md](resources/README.md).
 
 ## License
 
-The code is under the license in [LICENSE](LICENSE).
+The code is under the license in [LICENSE](LICENSE). Bundled assets keep their own
+licences (see Legal).

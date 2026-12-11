@@ -91,4 +91,90 @@ void tileRgb565(const RgbImage& img, int texW, int texH, uint16_t* out) {
     }
 }
 
+RgbaImage shrinkRgba(const RgbaImage& img, int maxSide) {
+    if (img.width <= maxSide && img.height <= maxSide) return img;
+    int big = std::max(img.width, img.height);
+    RgbaImage out;
+    out.width = std::max(1, (img.width * maxSide + big / 2) / big);
+    out.height = std::max(1, (img.height * maxSide + big / 2) / big);
+    out.rgba.assign(static_cast<size_t>(out.width) * static_cast<size_t>(out.height) * 4, 0);
+    for (int dy = 0; dy < out.height; ++dy) {
+        int y0 = dy * img.height / out.height;
+        int y1 = std::max(y0 + 1, (dy + 1) * img.height / out.height);
+        for (int dx = 0; dx < out.width; ++dx) {
+            int x0 = dx * img.width / out.width;
+            int x1 = std::max(x0 + 1, (dx + 1) * img.width / out.width);
+            uint64_t r = 0, g = 0, b = 0, a = 0, n = 0;
+            for (int y = y0; y < y1; ++y) {
+                const uint8_t* p = &img.rgba[(static_cast<size_t>(y) * static_cast<size_t>(img.width) + static_cast<size_t>(x0)) * 4];
+                for (int x = x0; x < x1; ++x, p += 4) {
+                    r += uint64_t{p[0]} * p[3];
+                    g += uint64_t{p[1]} * p[3];
+                    b += uint64_t{p[2]} * p[3];
+                    a += p[3];
+                    ++n;
+                }
+            }
+            uint8_t* q = &out.rgba[(static_cast<size_t>(dy) * static_cast<size_t>(out.width) + static_cast<size_t>(dx)) * 4];
+            if (a > 0) {
+                q[0] = static_cast<uint8_t>((r + a / 2) / a);
+                q[1] = static_cast<uint8_t>((g + a / 2) / a);
+                q[2] = static_cast<uint8_t>((b + a / 2) / a);
+            }
+            q[3] = static_cast<uint8_t>((a + n / 2) / n);
+        }
+    }
+    return out;
+}
+
+int textureSide(int n) {
+    int s = 8;
+    while (s < n) s <<= 1;
+    return s;
+}
+
+void tileRgba8(const RgbaImage& img, int texW, int texH, uint32_t* out) {
+    std::fill(out, out + static_cast<size_t>(texW) * static_cast<size_t>(texH), uint32_t{0});
+    int w = std::min(img.width, texW), h = std::min(img.height, texH);
+    for (int y = 0; y < h; ++y) {
+        const uint8_t* p = &img.rgba[static_cast<size_t>(y) * static_cast<size_t>(img.width) * 4];
+        for (int x = 0; x < w; ++x, p += 4) {
+            // Little-endian word R<<24 | G<<16 | B<<8 | A puts A, B, G, R in memory.
+            out[tiledIndex(x, y, texW)] = (uint32_t{p[0]} << 24) | (uint32_t{p[1]} << 16) | (uint32_t{p[2]} << 8) | p[3];
+        }
+    }
+}
+
+void bleedTransparent(RgbaImage& img, int passes) {
+    const int w = img.width, h = img.height;
+    std::vector<uint8_t> filled(static_cast<size_t>(w) * static_cast<size_t>(h));
+    for (size_t i = 0; i < filled.size(); ++i) filled[i] = img.rgba[i * 4 + 3] > 0;
+    for (int pass = 0; pass < passes; ++pass) {
+        std::vector<uint8_t> next = filled;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                size_t i = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+                if (filled[i]) continue;
+                int r = 0, g = 0, b = 0, n = 0;
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        int nx = x + dx, ny = y + dy;
+                        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+                        size_t j = static_cast<size_t>(ny) * static_cast<size_t>(w) + static_cast<size_t>(nx);
+                        if (!filled[j]) continue;
+                        r += img.rgba[j * 4];
+                        g += img.rgba[j * 4 + 1];
+                        b += img.rgba[j * 4 + 2];
+                        ++n;
+                    }
+                if (n == 0) continue;
+                img.rgba[i * 4] = static_cast<uint8_t>(r / n);
+                img.rgba[i * 4 + 1] = static_cast<uint8_t>(g / n);
+                img.rgba[i * 4 + 2] = static_cast<uint8_t>(b / n);
+                next[i] = 1;
+            }
+        filled.swap(next);
+    }
+}
+
 } // namespace core

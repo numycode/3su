@@ -38,7 +38,7 @@ DATA		:=	data
 INCLUDES	:=	source/core source/platform source/ui
 GRAPHICS	:=	gfx
 GFXBUILD	:=	$(BUILD)
-#ROMFS		:=	romfs
+ROMFS		:=	resources/osu-resources
 
 APP_TITLE	:=	3su
 APP_DESCRIPTION	:=	Circle-clicking rhythm game

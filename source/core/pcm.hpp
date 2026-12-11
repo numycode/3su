@@ -25,4 +25,9 @@ bool parseWav(const std::string& bytes, PcmSample& out, std::string* error = nul
 // "menu-select", "menu-confirm", "menu-back", "menu-hover". Returns false for an unknown name.
 bool synthesizeDefault(const std::string& name, PcmSample& out);
 
+// Path of a bundled CC BY-NC sample (resources/osu-resources, packed into
+// RomFS) for a sound name, relative to the RomFS root, or "" if none.
+// Extra names with no synthesized fallback: "failsound", "rank-pass", "rank-fail".
+std::string bundledSoundPath(const std::string& name);
+
 } // namespace core

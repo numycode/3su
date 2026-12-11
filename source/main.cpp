@@ -12,6 +12,7 @@
 #include "background.hpp"
 #include "gfx.hpp"
 #include "screens.hpp"
+#include "skin.hpp"
 #include "sfx.hpp"
 #include "storage.hpp"
 
@@ -132,6 +133,7 @@ void drawPerfOverlay(const ui::AppContext& ctx) {
 } // namespace
 
 int main(int, char**) {
+    romfsInit(); // bundled CC BY-NC samples and skin (resources/osu-resources)
     ui::init();
     hidSetRepeatParameters(18, 5);
 
@@ -145,6 +147,7 @@ int main(int, char**) {
     platform::ensureDirectories();
     ctx.settings.load();
     platform::Sfx::get().setVolume(ctx.settings.effectVolume);
+    ui::skin().load();
     importWithProgress(ctx);
     ctx.library = platform::scanSongs();
 
@@ -224,6 +227,8 @@ int main(int, char**) {
     ctx.music.close();
     platform::Sfx::get().stopAll();
     platform::audioSystemExit();
+    ui::skin().unload();
     ui::exit();
+    romfsExit();
     return 0;
 }

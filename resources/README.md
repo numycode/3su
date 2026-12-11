@@ -12,8 +12,8 @@ Rules:
   never sold, but such assets cannot be relicensed under the code license.
   Builds that include them must keep the attribution and the license text.
 
-The game currently draws everything procedurally, synthesizes its default sounds,
-and ships no third-party assets.
+3su's own fallback sounds are synthesized in code. The sets below are bundled
+into the `.3dsx` (RomFS).
 
 ## Sounds from another set
 
@@ -23,8 +23,8 @@ a CC BY-NC 4.0 set such as the lazer resources' gameplay samples, keeping that s
 licence and attribution with the files. File names follow the `.osu` sample names
 (`normal-hitnormal`, `soft-hitclap`, `drum-slidertick`, `spinnerbonus`, `combobreak`, ...)
 plus 3su's `menu-select`, `menu-hover`, `menu-confirm` and `menu-back`. If such a set is
-ever bundled, it goes in its own subfolder here with its licence, and in the table below.
+bundled, it goes in its own subfolder here with its licence, and in the table below.
 
 | Set | Source | License |
 | --- | --- | --- |
-| (none yet) | | |
+| [osu-resources/](osu-resources/README.md): hit sounds, menu sounds, hit circle, slider and cursor textures | [ppy/osu-resources](https://github.com/ppy/osu-resources) at `d59e825`, © ppy Pty Ltd | CC BY-NC 4.0 ([LICENCE.md](osu-resources/LICENCE.md)) |

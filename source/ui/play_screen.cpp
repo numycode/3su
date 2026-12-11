@@ -7,6 +7,7 @@
 #include "background.hpp"
 #include "screens.hpp"
 #include "sfx.hpp"
+#include "skin.hpp"
 
 namespace ui {
 namespace {
@@ -51,8 +52,24 @@ constexpr double kFailAnimMs = 1500.0;
 constexpr float kMenuX = 44.0f, kMenuW = 226.0f, kMenuH = 36.0f;
 float menuButtonY(int i) { return 70.0f + i * 46.0f; }
 
+// Skin sprites are sized in legacy pixels, where a 128 px hit circle is the
+// object's diameter.
+float skinUnit(float r) { return r / 64.0f; }
+
 void drawHitCircle(core::Vec2 s, float r, Rgba combo, float alpha, int number, float scale = 1.0f) {
     float rr = r * scale;
+    const Skin& sk = skin();
+    if (sk.has(Sprite::HitCircle) && sk.has(Sprite::HitCircleOverlay)) {
+        float u = skinUnit(rr);
+        sk.draw(Sprite::HitCircle, s.x, s.y, u, combo.fade(alpha));
+        if (number > 0 && !sk.drawNumber(number, s.x, s.y, u * 0.8f, Rgba(1, 1, 1, alpha))) {
+            char buf[12];
+            std::snprintf(buf, sizeof(buf), "%d", number);
+            textCentered(buf, s.x, s.y, 0.028f * rr, Rgba(1, 1, 1, alpha));
+        }
+        sk.draw(Sprite::HitCircleOverlay, s.x, s.y, u, Rgba(1, 1, 1, alpha));
+        return;
+    }
     circle(s.x, s.y, rr * 1.04f, Rgba(0, 0, 0, 0.35f * alpha));
     circle(s.x, s.y, rr, Rgba(1, 1, 1, alpha));
     circle(s.x, s.y, rr * 0.84f, mix(scaleRgb(combo, 0.55f), combo, 0.6f).fade(alpha));
@@ -90,8 +107,20 @@ void drawSliderBody(const core::HitObject& o, float r, Rgba combo, float alpha, 
     }
 }
 
+void drawApproach(core::Vec2 s, float r, float scale, Rgba c) {
+    if (skin().has(Sprite::ApproachCircle)) {
+        skin().draw(Sprite::ApproachCircle, s.x, s.y, skinUnit(r) * scale, c);
+        return;
+    }
+    ring(s.x, s.y, r * scale, 2.0f, c, 40);
+}
+
 void drawReverseArrow(core::Vec2 at, core::Vec2 towards, float r, float alpha) {
     core::Vec2 dir = (towards - at).normalized();
+    if (skin().has(Sprite::ReverseArrow)) {
+        skin().draw(Sprite::ReverseArrow, at.x, at.y, skinUnit(r), Rgba(1, 1, 1, alpha), std::atan2(dir.y, dir.x));
+        return;
+    }
     core::Vec2 n{-dir.y, dir.x};
     float s = r * 0.45f;
     core::Vec2 tip = at + dir * s;
@@ -437,6 +466,7 @@ ScreenId PlayScreen::update(AppContext& ctx, const FrameInput& in) {
             state_ = State::Failed;
             stateTick_ = svcGetSystemTick();
             pauseChoice_ = 0;
+            platform::Sfx::get().play("failsound");
         } else if (game_.finished()) {
             state_ = State::Finished;
             stateTick_ = svcGetSystemTick();
@@ -538,7 +568,10 @@ void PlayScreen::drawPlayfield(AppContext&) {
                 if (tick.time > o.time + o.spanDuration * (std::max(0.0, std::floor((t - o.time) / o.spanDuration)) + 1))
                     continue;
                 core::Vec2 tp = toScreen(core::pathPositionAt(o.path, o.pathLength, tick.progress));
-                circle(tp.x, tp.y, r * 0.14f, Rgba(1, 1, 1, alpha));
+                if (skin().has(Sprite::SliderTick))
+                    skin().draw(Sprite::SliderTick, tp.x, tp.y, skinUnit(r), Rgba(1, 1, 1, alpha));
+                else
+                    circle(tp.x, tp.y, r * 0.14f, Rgba(1, 1, 1, alpha));
             }
 
             // Reverse arrows.
@@ -553,16 +586,25 @@ void PlayScreen::drawPlayfield(AppContext&) {
             // Ball and follow circle while active.
             if (t >= o.time && t <= o.endTime && !s.finished) {
                 core::Vec2 ball = toScreen(core::sliderBallPosition(o, t));
-                if (s.tracking) ring(ball.x, ball.y, r * 2.0f, 2.5f, combo.withAlpha(0.8f), 40);
-                circle(ball.x, ball.y, r * 0.8f, Rgba(1, 1, 1, 1));
-                circle(ball.x, ball.y, r * 0.66f, combo);
+                const Skin& sk = skin();
+                if (sk.has(Sprite::SliderBall)) {
+                    sk.draw(Sprite::SliderBall, ball.x, ball.y, skinUnit(r), mix(combo, Rgba(1, 1, 1, 1), 0.25f));
+                    if (s.tracking && sk.has(Sprite::FollowCircle))
+                        sk.draw(Sprite::FollowCircle, ball.x, ball.y, skinUnit(r), Rgba(1, 1, 1, 1));
+                    else if (s.tracking)
+                        ring(ball.x, ball.y, r * 2.0f, 2.5f, combo.withAlpha(0.8f), 40);
+                } else {
+                    if (s.tracking) ring(ball.x, ball.y, r * 2.0f, 2.5f, combo.withAlpha(0.8f), 40);
+                    circle(ball.x, ball.y, r * 0.8f, Rgba(1, 1, 1, 1));
+                    circle(ball.x, ball.y, r * 0.66f, combo);
+                }
             }
 
             // Head circle until it is hit or missed.
             if (!s.headJudged) {
                 drawHitCircle(sp, r, combo, circleAlpha, o.comboNumber);
                 float approach = 1.0f + 3.0f * (1.0f - clamp01((t - appear) / d.preempt));
-                if (!hidden) ring(sp.x, sp.y, r * approach, 2.0f, combo.fade(fadeIn), 40);
+                if (!hidden) drawApproach(sp, r, approach, combo.fade(fadeIn));
             } else if (s.headHit && t - s.headTime < 200.0) {
                 float k = clamp01((t - s.headTime) / 200.0);
                 drawHitCircle(sp, r, combo, 1.0f - k, 0, 1.0f + 0.4f * k);
@@ -574,7 +616,7 @@ void PlayScreen::drawPlayfield(AppContext&) {
         if (s.result == core::Judgement::None) {
             drawHitCircle(sp, r, combo, circleAlpha, o.comboNumber);
             float approach = 1.0f + 3.0f * (1.0f - clamp01((t - appear) / d.preempt));
-            if (!hidden) ring(sp.x, sp.y, r * approach, 2.0f, combo.fade(fadeIn), 40);
+            if (!hidden) drawApproach(sp, r, approach, combo.fade(fadeIn));
         } else if (s.result != core::Judgement::Miss) {
             float k = clamp01((t - s.judgedAt) / 200.0);
             if (k < 1.0f) drawHitCircle(sp, r, combo, 1.0f - k, 0, 1.0f + 0.4f * k);
@@ -600,8 +642,12 @@ void PlayScreen::drawPlayfield(AppContext&) {
 
     if (cursorVisible_) {
         core::Vec2 c = toScreen(cursor_);
-        ring(c.x, c.y, 7.0f, 2.0f, Rgba(1, 1, 1, 0.9f), 20);
-        circle(c.x, c.y, 2.5f, theme::accent);
+        if (skin().has(Sprite::Cursor)) {
+            skin().draw(Sprite::Cursor, c.x, c.y, kScale * 0.6f, Rgba(1, 1, 1, 1));
+        } else {
+            ring(c.x, c.y, 7.0f, 2.0f, Rgba(1, 1, 1, 0.9f), 20);
+            circle(c.x, c.y, 2.5f, theme::accent);
+        }
     }
 
     if (state_ == State::Playing && canSkip()) {

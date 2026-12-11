@@ -925,6 +925,65 @@ void testImage() {
     core::tileRgb565(px, 16, 8, tex.data());
     CHECK(tex[core::tiledIndex(8, 0, 16)] == 0xF800);
     CHECK(tex[0] == 0 && tex[core::tiledIndex(15, 7, 16)] == 0);
+
+    // RGBA: a 4x2 image, left half opaque red, right half transparent green.
+    core::RgbaImage ra;
+    ra.width = 4;
+    ra.height = 2;
+    for (int y = 0; y < 2; ++y)
+        for (int x = 0; x < 4; ++x) {
+            if (x < 2) ra.rgba.insert(ra.rgba.end(), {255, 0, 0, 255});
+            else ra.rgba.insert(ra.rgba.end(), {0, 255, 0, 0});
+        }
+    core::RgbaImage rs = core::shrinkRgba(ra, 2);
+    CHECK(rs.width == 2 && rs.height == 1 && rs.rgba.size() == 8);
+    CHECK(rs.rgba[0] == 255 && rs.rgba[1] == 0 && rs.rgba[3] == 255);
+    CHECK(rs.rgba[7] == 0);
+    // Half-transparent mix keeps the opaque colour, not a darkened one.
+    core::RgbaImage mix;
+    mix.width = 2;
+    mix.height = 1;
+    mix.rgba = {200, 100, 50, 255, 0, 0, 0, 0};
+    core::RgbaImage ms = core::shrinkRgba(mix, 1);
+    CHECK(ms.width == 1 && ms.rgba[0] == 200 && ms.rgba[1] == 100 && ms.rgba[2] == 50 && ms.rgba[3] == 128);
+    CHECK(core::shrinkRgba(ra, 8).width == 4);
+    CHECK(core::textureSide(1) == 8 && core::textureSide(8) == 8 && core::textureSide(9) == 16 && core::textureSide(128) == 128);
+    std::vector<uint32_t> t32(8 * 8, 0xFFFFFFFF);
+    core::tileRgba8(rs, 8, 8, t32.data());
+    CHECK(t32[0] == 0xFF0000FF);
+    const uint8_t* bytes = reinterpret_cast<const uint8_t*>(&t32[0]);
+    CHECK(bytes[0] == 0xFF && bytes[3] == 0xFF && bytes[1] == 0 && bytes[2] == 0); // A, B, G, R
+    CHECK(t32[core::tiledIndex(7, 7, 8)] == 0);
+
+    core::RgbaImage bl;
+    bl.width = 3;
+    bl.height = 1;
+    bl.rgba = {10, 20, 30, 255, 0, 0, 0, 0, 0, 0, 0, 0};
+    core::bleedTransparent(bl, 1);
+    CHECK(bl.rgba[4] == 10 && bl.rgba[6] == 30 && bl.rgba[7] == 0); // colour spread, still transparent
+    CHECK(bl.rgba[8] == 0);                                         // two away: needs a second pass
+    core::bleedTransparent(bl, 2);
+    CHECK(bl.rgba[8] == 10 && bl.rgba[11] == 0);
+}
+
+void testBundledSounds() {
+    std::printf("bundled sounds\n");
+    std::string root = g_dataDir + "/../../resources/osu-resources/";
+    const char* names[] = {"normal-hitnormal", "soft-hitwhistle", "drum-hitfinish", "normal-hitclap", "soft-slidertick",
+                           "drum-slidertick", "spinnerbonus", "failsound", "menu-select", "menu-hover", "menu-confirm",
+                           "menu-back", "rank-pass", "rank-fail"};
+    for (const char* n : names) {
+        std::string path = core::bundledSoundPath(n);
+        CHECK(!path.empty());
+        core::PcmSample p;
+        std::string err;
+        bool ok = core::parseWav(readFile(root + path), p, &err);
+        if (!ok) std::printf("  %s: %s\n", path.c_str(), err.c_str());
+        CHECK(ok && p.frames() > 100 && p.channels >= 1 && p.channels <= 2);
+    }
+    CHECK(core::bundledSoundPath("combobreak") == "Samples/Gameplay/combobreak.mp3");
+    CHECK(!readFile(root + "Samples/Gameplay/combobreak.mp3").empty());
+    CHECK(core::bundledSoundPath("menu-nonsense").empty());
 }
 
 } // namespace
@@ -962,6 +1021,7 @@ int main(int argc, char** argv) {
     testWav();
     testDefaultSounds();
     testImage();
+    testBundledSounds();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

@@ -28,4 +28,25 @@ int decodeScaleDenominator(int sw, int sh, int dw, int dh);
 void tileRgb565(const RgbImage& img, int texW, int texH, uint16_t* out);
 size_t tiledIndex(int x, int y, int texW);
 
+// Skin sprites keep their alpha channel.
+struct RgbaImage {
+    int width = 0, height = 0;
+    std::vector<uint8_t> rgba; // width * height * 4, straight alpha, rows from the top
+};
+
+// Shrink so neither side exceeds maxSide (aspect kept, box filter with
+// alpha-weighted colour so transparent edges don't darken). Smaller images
+// are returned unchanged.
+RgbaImage shrinkRgba(const RgbaImage& img, int maxSide);
+
+// Give fully transparent texels the colour of their opaque neighbours (a
+// few passes), so linear filtering at sprite edges doesn't pull in black.
+void bleedTransparent(RgbaImage& img, int passes = 2);
+
+// Smallest power of two >= n, at least 8 (the GPU's minimum texture side).
+int textureSide(int n);
+
+// RGBA8 in tiled order; each texel's bytes are A, B, G, R in memory.
+void tileRgba8(const RgbaImage& img, int texW, int texH, uint32_t* out);
+
 } // namespace core

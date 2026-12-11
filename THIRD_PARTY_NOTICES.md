@@ -39,3 +39,16 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
+
+## Bundled resources (ppy/osu-resources)
+
+`resources/osu-resources/` holds an unmodified subset of
+[ppy/osu-resources](https://github.com/ppy/osu-resources) (commit
+`d59e825576c8458869f6d936f488916006f4cce8`): gameplay and menu samples and
+legacy skin textures. They are © ppy Pty Ltd and licensed under
+[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), not under the
+code licence. The licence text is in
+[resources/osu-resources/LICENCE.md](resources/osu-resources/LICENCE.md) and the
+file list in [resources/osu-resources/README.md](resources/osu-resources/README.md).
+They are packed into the `.3dsx` RomFS, together with that licence and notice.
+

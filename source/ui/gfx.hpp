@@ -79,6 +79,9 @@ void triangle(float x0, float y0, float x1, float y1, float x2, float y2, Rgba c
 void skewRect(float x, float y, float w, float h, float skew, Rgba c);
 // A texture image at (x, y), darkened towards black by `dim` (0..1).
 void image(const C2D_Image& img, float x, float y, float alpha = 1.0f, float dim = 0.0f, float scale = 1.0f);
+// Centred at (cx, cy), drawn w x h, rotated by `angle` (radians), colour
+// multiplied by `c` (c.a is the opacity).
+void sprite(const C2D_Image& img, float cx, float cy, float w, float h, float angle, Rgba c);
 
 // Text (system font). `align`: 0 left, 1 centre, 2 right. y is the top edge.
 enum class Align { Left, Center, Right };

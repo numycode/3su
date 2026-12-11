@@ -223,4 +223,21 @@ bool synthesizeDefault(const std::string& name, PcmSample& out) {
     return true;
 }
 
+std::string bundledSoundPath(const std::string& name) {
+    static const char* const kBanks[] = {"normal", "soft", "drum"};
+    static const char* const kHits[] = {"hitnormal", "hitwhistle", "hitfinish", "hitclap", "slidertick"};
+    for (const char* b : kBanks)
+        for (const char* h : kHits)
+            if (name == std::string(b) + "-" + h) return "Samples/Gameplay/" + name + ".wav";
+    if (name == "spinnerbonus" || name == "failsound") return "Samples/Gameplay/" + name + ".wav";
+    if (name == "combobreak") return "Samples/Gameplay/combobreak.mp3";
+    if (name == "menu-hover") return "Samples/UI/default-hover.wav";
+    if (name == "menu-select") return "Samples/UI/default-select.wav";
+    if (name == "menu-back") return "Samples/UI/screen-back.wav";
+    if (name == "menu-confirm") return "Samples/SongSelect/confirm-selection.wav";
+    if (name == "rank-pass") return "Samples/Results/rank-impact-pass.wav";
+    if (name == "rank-fail") return "Samples/Results/rank-impact-fail.wav";
+    return "";
+}
+
 } // namespace core

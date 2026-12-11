@@ -106,7 +106,8 @@ void ResultsScreen::draw(AppContext& ctx) {
     float rt = static_cast<float>((t - kFillMs) / 450.0);
     if (rt > 0.0f) {
         if (!rankSound_) {
-            platform::Sfx::get().play("menu-confirm");
+            bool low = rank == core::Rank::D || rank == core::Rank::F;
+            platform::Sfx::get().play(low ? "rank-fail" : "rank-pass");
             rankSound_ = true;
         }
         float sc = 0.6f + 1.4f * easeOutBack(rt) * 0.9f;
