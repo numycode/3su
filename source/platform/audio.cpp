@@ -23,6 +23,26 @@ std::string lowerExt(const std::string& path) {
     return ext;
 }
 
+// Read through stdio with a large buffer. mpg123's own reader calls read()
+// once per frame (~1 KB); on the SD card every call is a slow FS request, so
+// seeking forward (skipping an intro, starting at the preview point) took
+// seconds while mpg123 walked the file frame by frame.
+constexpr size_t kFileBuffer = 64 * 1024;
+
+mpg123_ssize_t bufferedRead(void* handle, void* buf, size_t n) {
+    size_t got = std::fread(buf, 1, n, static_cast<FILE*>(handle));
+    if (got == 0 && std::ferror(static_cast<FILE*>(handle))) return -1;
+    return static_cast<mpg123_ssize_t>(got);
+}
+
+off_t bufferedSeek(void* handle, off_t offset, int whence) {
+    FILE* f = static_cast<FILE*>(handle);
+    if (fseeko(f, offset, whence) != 0) return -1;
+    return ftello(f);
+}
+
+void bufferedClose(void* handle) { std::fclose(static_cast<FILE*>(handle)); }
+
 class Mp3Decoder final : public Decoder {
 public:
     ~Mp3Decoder() override {
@@ -40,8 +60,16 @@ public:
             return false;
         }
         mpg123_param(mh_, MPG123_FLAGS, MPG123_QUIET | MPG123_FORCE_STEREO, 0.0);
-        if (mpg123_open(mh_, path.c_str()) != MPG123_OK) {
+        FILE* f = std::fopen(path.c_str(), "rb");
+        if (!f) {
+            if (error) *error = "cannot open " + path;
+            return false;
+        }
+        std::setvbuf(f, nullptr, _IOFBF, kFileBuffer);
+        if (mpg123_replace_reader_handle(mh_, bufferedRead, bufferedSeek, bufferedClose) != MPG123_OK ||
+            mpg123_open_handle(mh_, f) != MPG123_OK) {
             if (error) *error = std::string("cannot open mp3: ") + mpg123_strerror(mh_);
+            std::fclose(f);
             return false;
         }
         long rate = 0;
@@ -97,6 +125,7 @@ public:
             if (error) *error = "cannot open " + path;
             return false;
         }
+        std::setvbuf(f, nullptr, _IOFBF, kFileBuffer);
         if (ov_open(f, &vf_, nullptr, 0) != 0) {
             std::fclose(f);
             if (error) *error = "not a valid Ogg Vorbis file";

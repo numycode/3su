@@ -390,7 +390,13 @@ ScreenId PlayScreen::update(AppContext& ctx, const FrameInput& in) {
             ++retries_;
             restart(ctx);
         } else if (choice == 2) {
-            leave(ctx);
+            // Like lazer, the track keeps playing into song select instead of
+            // being closed and reopened there.
+            if (musicStarted_ && ctx.music.isOpen()) {
+                ctx.music.setRate(mods_.rate());
+                ctx.music.setPaused(false);
+            }
+            leave(ctx, musicStarted_);
             return ScreenId::SongSelect;
         }
         return ScreenId::Play;

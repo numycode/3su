@@ -195,6 +195,7 @@ int main(int, char**) {
         }
 
         ui::beginFrame();
+        ui::backgrounds().prepare(); // upload a finished background image
         switch (screen) {
         case ui::ScreenId::SongSelect: songSelect.draw(ctx); break;
         case ui::ScreenId::Play: play.draw(ctx); break;
