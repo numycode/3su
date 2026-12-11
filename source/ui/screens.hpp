@@ -58,7 +58,8 @@ private:
     void select(AppContext& ctx, int index);
     void updatePreview(AppContext& ctx);
 
-    float scroll_ = 0.0f;
+    float scroll_ = 0.0f;       // carousel scroll in pixels (selected row position)
+    float targetScroll_ = 0.0f;
     u64 selectTick_ = 0;
     bool previewPending_ = false;
     std::vector<std::string> titleCache_;

@@ -673,6 +673,26 @@ void testImport() {
     CHECK(std::system(cmd.c_str()) == 0);
 }
 
+void testBpm() {
+    std::printf("bpm\n");
+    core::Beatmap m = loadTestMap();
+    CHECK_NEAR(m.bpmMain, 120.0, 1e-9);
+    std::string text =
+        "osu file format v14\n[General]\nMode: 0\n[Difficulty]\nCircleSize:4\nOverallDifficulty:5\n"
+        "SliderMultiplier:1\nSliderTickRate:1\n[TimingPoints]\n0,500,4,1,0,100,1,0\n5000,-50,4,1,0,100,0,0\n"
+        "10000,400,4,1,0,100,1,0\n20000,300,4,1,0,100,1,0\n[HitObjects]\n100,100,1000,1,0\n100,100,12000,1,0\n";
+    for (bool metaOnly : {false, true}) {
+        core::Beatmap b;
+        core::ParseOptions opt;
+        opt.metadataOnly = metaOnly;
+        CHECK(core::parseBeatmap(text, b, nullptr, opt));
+        CHECK_NEAR(b.bpmMain, 120.0, 1e-9);
+        CHECK_NEAR(b.bpmMin, 120.0, 1e-9);
+        CHECK_NEAR(b.bpmMax, 150.0, 1e-9); // the 200 BPM point comes after the last object
+        if (metaOnly) CHECK(b.timingPoints.empty());
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -702,6 +722,7 @@ int main(int argc, char** argv) {
     testZip();
     testSettings();
     testImport();
+    testBpm();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

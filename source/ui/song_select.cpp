@@ -10,8 +10,6 @@ namespace ui {
 namespace {
 
 constexpr double kTicksPerMs = static_cast<double>(SYSCLOCK_ARM11) / 1000.0;
-constexpr float kCardHeight = 40.0f;
-constexpr float kCardSpacing = 44.0f;
 
 struct Box {
     float x, y, w, h;
@@ -55,7 +53,7 @@ void SongSelectScreen::enter(AppContext& ctx) {
             if (songs[i].osuPath == ctx.settings.lastSong) ctx.selected = static_cast<int>(i);
         }
     }
-    scroll_ = static_cast<float>(ctx.selected);
+    scroll_ = -1e9f; // snap to the selection on the next draw
     selectTick_ = svcGetSystemTick();
     previewPending_ = true;
 }
@@ -140,7 +138,7 @@ ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
         else if (kOffsetPlus.contains(tx, ty)) ctx.settings.audioOffsetMs = std::min(300, ctx.settings.audioOffsetMs + 5);
     }
 
-    scroll_ += (static_cast<float>(ctx.selected) - scroll_) * 0.25f;
+    if (scroll_ > -1e8f) scroll_ += (targetScroll_ - scroll_) * 0.25f;
     updatePreview(ctx);
 
     if (play && !songs.empty()) {
@@ -169,29 +167,70 @@ void SongSelectScreen::draw(AppContext& ctx) {
             textCentered(buf, 200, 190, 0.42f, theme::meh);
         }
     } else {
-        int first = std::max(0, static_cast<int>(std::floor(scroll_)) - 3);
-        int last = std::min(static_cast<int>(songs.size()) - 1, static_cast<int>(std::ceil(scroll_)) + 3);
-        for (int i = first; i <= last; ++i) {
-            const auto& s = songs[static_cast<size_t>(i)];
-            float d = static_cast<float>(i) - scroll_;
-            float y = 128.0f + d * kCardSpacing - kCardHeight / 2.0f;
-            if (y > kScreenHeight || y + kCardHeight < 28) continue;
-            bool sel = i == ctx.selected;
-            float x = 26.0f + std::fabs(d) * std::fabs(d) * 6.0f + (sel ? 0.0f : 14.0f);
-            float w = kTopWidth - x - 10.0f;
-            Rgba accent = folderColor(s.folder);
-            roundRect(x, y, w, kCardHeight, 8, sel ? theme::surfaceHigh : theme::surface);
-            roundRect(x, y, 6, kCardHeight, 3, accent);
-            if (sel) {
-                rect(x + 6, y, w - 14, 1.5f, accent.withAlpha(0.8f));
-                rect(x + 6, y + kCardHeight - 1.5f, w - 14, 1.5f, accent.withAlpha(0.8f));
+        // Carousel like lazer's: song sets as cards; the selected set opens
+        // to list its difficulties. Positions are in pixels from the top of
+        // the list; the selected row is kept at y = 120.
+        const int n = static_cast<int>(songs.size());
+        auto setStart = [&](int i) { return i == 0 || songs[static_cast<size_t>(i)].folder != songs[static_cast<size_t>(i - 1)].folder; };
+        const std::string& selFolder = songs[static_cast<size_t>(ctx.selected)].folder;
+        constexpr float kSetH = 40.0f, kSetGap = 4.0f, kRowH = 24.0f;
+
+        // Pass 1: where is the selected row?
+        float y = 0.0f, selY = 0.0f;
+        for (int i = 0; i < n; ++i) {
+            bool open = songs[static_cast<size_t>(i)].folder == selFolder;
+            if (setStart(i)) y += kSetH + kSetGap;
+            if (open) {
+                if (i == ctx.selected) selY = y + kRowH / 2;
+                y += kRowH;
             }
-            auto& title = titleCache_[static_cast<size_t>(i)];
-            auto& sub = subCache_[static_cast<size_t>(i)];
-            if (title.empty()) title = ellipsize(s.displayTitle(), 0.55f, 330.0f);
-            if (sub.empty()) sub = ellipsize(s.displayArtist() + "  \xC2\xB7  " + s.meta.version, 0.42f, 330.0f);
-            text(title, x + 14, y + 4, 0.55f, sel ? theme::text : theme::textDim);
-            text(sub, x + 14, y + 22, 0.42f, sel ? accent : theme::textDim);
+        }
+        targetScroll_ = selY;
+        if (scroll_ < -1e8f) scroll_ = selY;
+        const float base = 120.0f - scroll_;
+
+        // Pass 2: draw what is on screen.
+        y = 0.0f;
+        for (int i = 0; i < n; ++i) {
+            const auto& s = songs[static_cast<size_t>(i)];
+            bool open = s.folder == selFolder;
+            Rgba accent = folderColor(s.folder);
+            if (setStart(i)) {
+                float top = base + y;
+                y += kSetH + kSetGap;
+                if (top < kScreenHeight && top + kSetH > 26) {
+                    float x = open ? 14.0f : 30.0f;
+                    float w = kTopWidth - x - 8.0f;
+                    roundRect(x, top, w, kSetH, 8, open ? theme::surfaceHigh : theme::surface);
+                    roundRect(x, top, 6, kSetH, 3, accent);
+                    auto& title = titleCache_[static_cast<size_t>(i)];
+                    auto& sub = subCache_[static_cast<size_t>(i)];
+                    if (title.empty()) title = ellipsize(s.displayTitle(), 0.55f, 300.0f);
+                    if (sub.empty()) sub = ellipsize(s.displayArtist() + "  \xC2\xB7  " + s.meta.creator, 0.42f, 300.0f);
+                    text(title, x + 14, top + 4, 0.55f, open ? theme::text : theme::textDim);
+                    text(sub, x + 14, top + 22, 0.42f, open ? accent : theme::textDim);
+                    // Difficulty count, or BPM for the open set.
+                    int count = 1;
+                    while (i + count < n && songs[static_cast<size_t>(i + count)].folder == s.folder) ++count;
+                    char buf[32];
+                    if (open && s.meta.bpmMain > 0) std::snprintf(buf, sizeof(buf), "%.0f BPM", s.meta.bpmMain);
+                    else std::snprintf(buf, sizeof(buf), "%d diff%s", count, count == 1 ? "" : "s");
+                    text(buf, x + w - 8, top + 4, 0.4f, theme::textDim, Align::Right);
+                }
+            }
+            if (!open) continue;
+            float top = base + y;
+            y += kRowH;
+            if (top >= kScreenHeight || top + kRowH <= 26) continue;
+            bool sel = i == ctx.selected;
+            float x = 40.0f, w = kTopWidth - x - 8.0f;
+            roundRect(x, top + 1, w, kRowH - 2, 6, sel ? theme::accent.withAlpha(0.9f) : theme::surface);
+            Rgba fg = sel ? theme::background : theme::text;
+            text(ellipsize(s.meta.version, 0.45f, 200.0f), x + 10, top + 5, 0.45f, fg);
+            char buf[48];
+            std::snprintf(buf, sizeof(buf), "CS%.1f AR%.1f OD%.1f", static_cast<double>(s.meta.circleSize), s.meta.ar(),
+                          static_cast<double>(s.meta.overallDifficulty));
+            text(buf, x + w - 8, top + 6, 0.38f, sel ? theme::background : theme::textDim, Align::Right);
         }
     }
 
@@ -212,7 +251,7 @@ void SongSelectScreen::draw(AppContext& ctx) {
         text(ellipsize(s.displayTitle(), 0.55f, 284.0f), 18, 14, 0.55f, theme::text);
         text(ellipsize(s.displayArtist(), 0.45f, 284.0f), 18, 34, 0.45f, theme::textDim);
         std::string mapper = "[" + m.version + "]  mapped by " + m.creator;
-        text(ellipsize(mapper, 0.42f, 284.0f), 18, 52, 0.42f, folderColor(s.folder));
+        text(ellipsize(mapper, 0.42f, 180.0f), 18, 52, 0.42f, folderColor(s.folder));
 
         // Stats with mods applied, AR/OD at the playback rate (like lazer).
         core::ModSet mods = core::ModSet::fromBits(ctx.settings.mods);
@@ -222,6 +261,15 @@ void SongSelectScreen::draw(AppContext& ctx) {
         statBar(18, 104, "OD", ds.od, theme::ok);
         statBar(18, 120, "HP", ds.hp, theme::meh);
 
+        if (m.bpmMain > 0) {
+            // With DT/HT the BPM changes with the rate, as in lazer.
+            double r = mods.rate();
+            if (std::fabs(m.bpmMax - m.bpmMin) < 0.5)
+                std::snprintf(buf, sizeof(buf), "%.0f BPM", m.bpmMain * r);
+            else
+                std::snprintf(buf, sizeof(buf), "%.0f-%.0f (%.0f) BPM", m.bpmMin * r, m.bpmMax * r, m.bpmMain * r);
+            text(buf, 302, 52, 0.42f, theme::textDim, Align::Right);
+        }
         std::snprintf(buf, sizeof(buf), "%s", formatTime((m.lastTimeMs - m.firstTimeMs) / mods.rate()).c_str());
         text("length", 230, 72, 0.4f, theme::textDim);
         text(buf, 300, 70, 0.5f, theme::text, Align::Right);

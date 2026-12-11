@@ -133,6 +133,7 @@ struct Beatmap {
     int circleCount = 0, sliderCount = 0, spinnerCount = 0;
     double firstTimeMs = 0.0; // time of the first object
     double lastTimeMs = 0.0;  // start time of the last object (end time once fully parsed)
+    double bpmMin = 0.0, bpmMax = 0.0, bpmMain = 0.0; // bpmMain: the BPM that lasts longest
 
     double ar() const { return approachRate < 0.0f ? overallDifficulty : approachRate; }
     double firstObjectTime() const { return objects.empty() ? 0.0 : objects.front().time; }

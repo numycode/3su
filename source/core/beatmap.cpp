@@ -407,6 +407,39 @@ void computeSpinners(Beatmap& m) {
     }
 }
 
+// BPM range and the most common BPM (BeatmapExtensions.GetMostCommonBeatLength
+// in lazer: the beat length that lasts longest up to the last object).
+void computeBpm(Beatmap& m) {
+    std::vector<const TimingPoint*> points;
+    for (const auto& tp : m.timingPoints)
+        if (tp.uninherited && tp.beatLength > 0.0) points.push_back(&tp);
+    if (points.empty()) return;
+    double lastTime = m.lastTimeMs;
+    double minBeat = 1e18, maxBeat = 0.0;
+    std::vector<std::pair<double, double>> durations; // rounded beat length, total duration
+    for (size_t i = 0; i < points.size(); ++i) {
+        const TimingPoint& t = *points[i];
+        double duration = 0.0;
+        if (t.time <= lastTime) {
+            double currentTime = i == 0 ? 0.0 : t.time;
+            double nextTime = i == points.size() - 1 ? lastTime : points[i + 1]->time;
+            duration = nextTime - currentTime;
+            minBeat = std::min(minBeat, t.beatLength);
+            maxBeat = std::max(maxBeat, t.beatLength);
+        }
+        double key = std::round(t.beatLength * 1000.0) / 1000.0;
+        auto it = std::find_if(durations.begin(), durations.end(), [&](const auto& d) { return d.first == key; });
+        if (it == durations.end()) durations.push_back({key, duration});
+        else it->second += duration;
+    }
+    if (maxBeat == 0.0) minBeat = maxBeat = points.front()->beatLength;
+    auto best = std::max_element(durations.begin(), durations.end(),
+                                 [](const auto& a, const auto& b) { return a.second < b.second; });
+    m.bpmMain = 60000.0 / best->first;
+    m.bpmMin = 60000.0 / maxBeat;
+    m.bpmMax = 60000.0 / minBeat;
+}
+
 } // namespace
 
 Vec2 HitObject::endPos() const {
@@ -504,7 +537,7 @@ bool parseBeatmap(const std::string& text, Beatmap& m, std::string* error, const
             parseEvent(m, line, parts);
             break;
         case Section::TimingPoints:
-            if (!options.metadataOnly) parseTimingPoint(m, line, parts);
+            parseTimingPoint(m, line, parts);
             break;
         case Section::Colours:
             if (splitKeyValue(line, key, value)) parseColour(m, key, value, parts);
@@ -530,7 +563,15 @@ bool parseBeatmap(const std::string& text, Beatmap& m, std::string* error, const
         if (error) *error = "map has no hit objects";
         return false;
     }
-    if (options.metadataOnly) return true;
+    if (options.metadataOnly) {
+        // Keep only the BPM summary; the library holds thousands of these.
+        std::stable_sort(m.timingPoints.begin(), m.timingPoints.end(),
+                         [](const TimingPoint& a, const TimingPoint& b) { return a.time < b.time; });
+        computeBpm(m);
+        m.timingPoints.clear();
+        m.timingPoints.shrink_to_fit();
+        return true;
+    }
 
     if (m.timingPoints.empty()) {
         if (error) *error = "map has no timing points";
@@ -545,6 +586,7 @@ bool parseBeatmap(const std::string& text, Beatmap& m, std::string* error, const
                      [](const HitObject& a, const HitObject& b) { return a.time < b.time; });
 
     postProcessBeatmap(m);
+    computeBpm(m);
     if (m.comboColors.empty()) m.comboColors = defaultComboColors();
     return true;
 }
