@@ -17,7 +17,11 @@ float drawModTags(const core::ModSet& mods, float x, float y, float scale = 1.0f
 class ModSelectOverlay {
 public:
     bool open() const { return open_; }
-    void show() { open_ = true; cursor_ = 0; }
+    void show() {
+        open_ = true;
+        cursor_ = 0;
+        openTick_ = svcGetSystemTick();
+    }
     void hide() { open_ = false; }
 
     // Returns true while open (it consumes the input). `mods` is edited in place.
@@ -27,6 +31,7 @@ public:
 private:
     bool open_ = false;
     int cursor_ = 0;
+    u64 openTick_ = 0;
 };
 
 } // namespace ui

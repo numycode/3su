@@ -69,6 +69,30 @@ void beginTop(Rgba clear) {
 }
 
 void selectTop() { C2D_SceneBegin(g_top); }
+void selectBottom() { C2D_SceneBegin(g_bottom); }
+
+Rgba accentFor(const std::string& key) {
+    unsigned h = 2166136261u;
+    for (char c : key) h = (h ^ static_cast<unsigned char>(c)) * 16777619u;
+    static const Rgba palette[] = {theme::accent, theme::accentAlt, theme::ok, theme::meh, Rgba::hex(0xb58cff),
+                                   Rgba::hex(0xff9466)};
+    return palette[h % (sizeof(palette) / sizeof(palette[0]))];
+}
+
+float clamp01(float t) { return std::clamp(t, 0.0f, 1.0f); }
+float easeOutCubic(float t) {
+    t = 1.0f - clamp01(t);
+    return 1.0f - t * t * t;
+}
+float easeOutQuint(float t) {
+    t = 1.0f - clamp01(t);
+    return 1.0f - t * t * t * t * t;
+}
+float easeOutBack(float t) {
+    t = clamp01(t) - 1.0f;
+    constexpr float s = 1.70158f;
+    return t * t * ((s + 1.0f) * t + s) + 1.0f;
+}
 
 void beginBottom(Rgba clear) {
     C2D_TargetClear(g_bottom, clear.packed());
@@ -149,6 +173,15 @@ void arc(float x, float y, float radius, float thickness, float startAngle, floa
         ca = cb;
         sa = sb;
     }
+}
+
+void skewRect(float x, float y, float w, float h, float skew, Rgba c) {
+    if (c.a <= 0.0f || w <= 0.0f || h <= 0.0f) return;
+    u32 p = c.packed();
+    // Top edge shifted right by `skew`, bottom edge at x.
+    C2D_DrawTriangle(x + skew, y, p, x + skew + w, y, p, x, y + h, p, kDepth);
+    C2D_DrawTriangle(x + skew + w, y, p, x + w, y + h, p, x, y + h, p, kDepth);
+    g_vertices += 6;
 }
 
 void image(const C2D_Image& img, float x, float y, float alpha, float dim, float scale) {

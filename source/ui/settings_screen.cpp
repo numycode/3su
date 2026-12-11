@@ -64,10 +64,15 @@ const Item kItems[kItemCount] = {
 
 constexpr float kRowH = 21.0f, kListTop = 4.0f;
 
+bool sectionStart(int i) { return i == 0 || std::string(kItems[i].section) != kItems[i - 1].section; }
+
+// Each named section gets a header line, like lazer's settings sections.
 float rowY(int i) {
-    // Extra gap before each new section.
     float y = kListTop;
-    for (int k = 1; k <= i; ++k) y += kRowH + (std::string(kItems[k].section) != kItems[k - 1].section ? 4.0f : 0.0f);
+    for (int k = 0; k <= i; ++k) {
+        if (sectionStart(k)) y += kItems[k].section[0] ? 18.0f : 6.0f;
+        if (k < i) y += kRowH;
+    }
     return y;
 }
 
@@ -249,13 +254,15 @@ void SettingsScreen::draw(AppContext& ctx) {
 
     // ---- Bottom: the list ----
     beginBottom(theme::background);
-    const char* lastSection = "";
     for (int i = 0; i < kItemCount; ++i) {
         const Item& it = kItems[i];
         float y = rowY(i) - scroll_;
-        if (y > kScreenHeight || y + kRowH < 0) continue;
+        if (y - 18 > kScreenHeight || y + kRowH < 0) continue;
         bool sel = i == cursor_;
-        if (std::string(it.section) != lastSection && it.section[0]) lastSection = it.section;
+        if (sectionStart(i) && it.section[0]) {
+            text(it.section, 10, y - 16, 0.44f, theme::accent);
+            rect(10 + textWidth(it.section, 0.44f) + 6, y - 9, 300 - textWidth(it.section, 0.44f) - 6, 1, Rgba(1, 1, 1, 0.1f));
+        }
         roundRect(6, y, 308, kRowH - 2, 6, sel ? theme::surfaceHigh : theme::surface);
         if (sel) rect(6, y + 4, 3, kRowH - 10, theme::accent);
         text(it.label, 16, y + 3, 0.45f, sel ? theme::text : theme::textDim);

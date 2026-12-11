@@ -109,38 +109,42 @@ bool ModSelectOverlay::update(core::ModSet& mods, u32 down, u32 repeat, bool tou
 
 void ModSelectOverlay::draw(const core::ModSet& mods) const {
     if (!open_) return;
-    rect(0, 0, kBottomWidth, kScreenHeight, Rgba(0.06f, 0.06f, 0.08f, 0.96f));
-    text("Mod Select", 10, 3, 0.55f, theme::text);
+    // Slides up and fades in, like lazer's mod overlay.
+    float e = easeOutQuint(static_cast<float>((svcGetSystemTick() - openTick_) / CPU_TICKS_PER_MSEC / 350.0));
+    float dy = 28.0f * (1.0f - e);
+    rect(0, 0, kBottomWidth, kScreenHeight, Rgba(0.06f, 0.06f, 0.08f, 0.96f * e));
+    text("Mod Select", 10, 3 + dy, 0.55f, theme::text.fade(e));
 
     Tile t[16];
     int n = tiles(t);
     float y = kFirstSectionY;
     for (const auto& s : kSections) {
-        text(s.title, kLeft, y, 0.4f, s.color);
+        text(s.title, kLeft, y + dy, 0.4f, s.color.fade(e));
         y += kSectionStep;
     }
     for (int i = 0; i < n; ++i) {
         bool on = mods.has(t[i].mod);
         Rgba c = modColor(t[i].mod);
-        roundRect(t[i].x, t[i].y, kTileW, kTileH, 6, on ? c : theme::surface);
+        float ty = t[i].y + dy;
+        skewRect(t[i].x, ty, kTileW, kTileH, 4.0f, (on ? c : theme::surface).fade(e));
         if (i == cursor_) {
-            rect(t[i].x + 6, t[i].y + kTileH - 3, kTileW - 12, 2, on ? theme::background : c);
+            rect(t[i].x + 6, ty + kTileH - 3, kTileW - 12, 2, (on ? theme::background : c).fade(e));
         }
-        textCentered(core::modAcronym(t[i].mod), t[i].x + kTileW / 2, t[i].y + kTileH / 2, 0.5f,
-                     on ? theme::background : theme::textDim);
+        textCentered(core::modAcronym(t[i].mod), t[i].x + 2 + kTileW / 2, ty + kTileH / 2, 0.5f,
+                     (on ? theme::background : theme::textDim).fade(e));
     }
 
     // Selected mod name and the combined multiplier.
-    text(core::modName(t[cursor_].mod), 10, 172, 0.45f, modColor(t[cursor_].mod));
+    text(core::modName(t[cursor_].mod), 10, 172 + dy, 0.45f, modColor(t[cursor_].mod).fade(e));
     char buf[48];
     double m = mods.scoreMultiplier();
     std::snprintf(buf, sizeof(buf), "Score multiplier %.2fx", m);
-    text(buf, 310, 172, 0.45f, m > 1.0 ? theme::ok : (m < 1.0 ? theme::miss : theme::text), Align::Right);
+    text(buf, 310, 172 + dy, 0.45f, (m > 1.0 ? theme::ok : (m < 1.0 ? theme::miss : theme::text)).fade(e), Align::Right);
 
-    roundRect(kLeft, kDoneY, 96, kDoneH, 8, theme::surface);
-    textCentered("Reset (Y)", kLeft + 48, kDoneY + kDoneH / 2, 0.45f, theme::textDim);
-    roundRect(kDoneX, kDoneY, kDoneW, kDoneH, 8, theme::accent);
-    textCentered("Done (B)", kDoneX + kDoneW / 2, kDoneY + kDoneH / 2, 0.5f, theme::background);
+    skewRect(kLeft, kDoneY + dy, 96, kDoneH, 4.0f, theme::surface.fade(e));
+    textCentered("Reset (Y)", kLeft + 50, kDoneY + dy + kDoneH / 2, 0.45f, theme::textDim.fade(e));
+    skewRect(kDoneX, kDoneY + dy, kDoneW, kDoneH, 4.0f, theme::accent.fade(e));
+    textCentered("Done (B)", kDoneX + 2 + kDoneW / 2, kDoneY + dy + kDoneH / 2, 0.5f, theme::background.fade(e));
 }
 
 } // namespace ui

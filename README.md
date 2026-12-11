@@ -24,9 +24,13 @@ Early. Today it has:
   timestamps them, so judgement does not depend on the 60 fps frame rate.
 - Music streaming through NDSP (MP3 via mpg123, Ogg Vorbis via Tremor). The game clock
   comes from the DSP sample position, smoothed with the system tick.
-- A dark UI with a lazer-like feel: song-select carousel with preview audio, gameplay HUD
-  (score, accuracy, combo, HP, hit-error meter, progress), pause menu, results with
-  unstable rate.
+- A dark UI with a lazer-like feel: song select with the beatmap's info wedges over its
+  background on the top screen and a touch carousel with a Mods/Random/Options/Play
+  footer below; screens fade into each other; a beatmap card while gameplay starts;
+  gameplay HUD (score, accuracy, combo, HP, hit-error meter, progress); lazer-style pause
+  and fail menus; results with an accuracy ring that fills over the rank ranges, a rolling
+  score and a hit timing distribution graph. The music keeps playing from the end of a song
+  into results and song select.
 - Hit sounds and menu sounds. A beatmap's own samples are used first (custom sample
   sets, per-object and per-slider-edge banks, volumes and file names, as lazer reads
   them), then any sounds you put in `sdmc:/3ds/3su/skin/`, then 3su's own built-in
@@ -67,12 +71,13 @@ for sound sets with their own licences.
 
 | Where | Input | Action |
 | --- | --- | --- |
-| Song select | D-pad or circle pad up/down | Previous/next difficulty |
-| Song select | D-pad or circle pad left/right | Previous/next song |
+| Song select | D-pad, circle pad or C-stick up/down | Previous/next difficulty |
+| Song select | D-pad, circle pad or C-stick left/right | Previous/next song set |
+| Song select | Drag / tap the list | Scroll; tap a set to open it, a difficulty to pick it, the picked one to play |
 | Song select | A or touch Play | Play |
-| Song select | X or touch Mods | Mod select (A/touch toggles, Y resets, B closes) |
-| Song select | Y | Toggle Autoplay |
-| Song select | SELECT or touch Settings | Settings (music volume, offset, playfield size, HUD, button clicks) |
+| Song select | X or touch Mods | Mod select (A/touch toggles, Y resets, B closes); Autoplay is in there |
+| Song select | Y or touch Random | Random song set |
+| Song select | SELECT or touch Options | Settings |
 | Song select | L / R | Audio offset -5 / +5 ms |
 | Song select | START | Exit |
 | Playing | Stylus | Tap circles, follow sliders, spin spinners |
@@ -81,7 +86,8 @@ for sound sets with their own licences.
 | Playing (Circle pad cursor on) | A, B, X, Y, L, R, D-pad | Click; hold through sliders |
 | Playing | SELECT | Skip the intro |
 | Playing | START | Pause (Continue, Retry, Quit) |
-| Results | X / B | Retry / Back |
+| Failed | A on Retry / Quit | Retry or go back to song select |
+| Results | X / B | Retry / Back (the first press skips the animation) |
 
 ## Testing on hardware
 

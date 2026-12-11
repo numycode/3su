@@ -47,6 +47,10 @@ Rgba judgementColor(core::Judgement j) {
 
 float clamp01(double v) { return static_cast<float>(std::clamp(v, 0.0, 1.0)); }
 
+constexpr double kFailAnimMs = 1500.0;
+constexpr float kMenuX = 44.0f, kMenuW = 226.0f, kMenuH = 36.0f;
+float menuButtonY(int i) { return 70.0f + i * 46.0f; }
+
 void drawHitCircle(core::Vec2 s, float r, Rgba combo, float alpha, int number, float scale = 1.0f) {
     float rr = r * scale;
     circle(s.x, s.y, rr * 1.04f, Rgba(0, 0, 0, 0.35f * alpha));
@@ -125,6 +129,8 @@ bool PlayScreen::load(AppContext& ctx, const platform::SongEntry& song, std::str
     ctx.music.setRate(mods_.rate());
     clock_.setRate(mods_.rate());
     autoplay_ = mods_.has(core::Mod::Autoplay);
+    loadTick_ = svcGetSystemTick();
+    retries_ = 0;
     platform::Sfx::get().setVolume(ctx.settings.effectVolume);
     platform::Sfx::get().setBeatmapFolder(song.folder);
     backgrounds().show(song.backgroundPath());
@@ -156,6 +162,7 @@ void PlayScreen::restart(AppContext& ctx) {
     endTime_ = map_.lastObjectEndTime();
     musicStarted_ = false;
     ctx.music.setVolume(ctx.settings.musicVolume);
+    ctx.music.setRate(mods_.rate()); // undo the fail slow-down
     if (ctx.music.isOpen()) ctx.music.setPaused(true); // silent until the clock reaches 0
     if (startTime_ >= 0.0) {
         if (ctx.music.isOpen()) ctx.music.play(0.0);
@@ -233,6 +240,7 @@ void PlayScreen::togglePause(AppContext& ctx, bool pause) {
     if (pause) {
         state_ = State::Paused;
         pauseChoice_ = 0;
+        stateTick_ = svcGetSystemTick();
         clock_.setPaused(true);
         if (musicStarted_) ctx.music.setPaused(true);
     } else {
@@ -343,6 +351,9 @@ void PlayScreen::finish(AppContext& ctx) {
     r.autoplay = autoplay_;
     r.mods = mods_;
     r.maxComboPossible = core::maxComboOf(map_);
+    r.window300 = game_.difficulty().window300;
+    r.window100 = game_.difficulty().window100;
+    r.window50 = game_.difficulty().window50;
     r.hitOffsets.clear();
     for (const auto& e : game_.hitEvents()) {
         if (e.judgement != core::Judgement::Miss && e.offset != 0.0) r.hitOffsets.push_back(e.offset);
@@ -350,22 +361,35 @@ void PlayScreen::finish(AppContext& ctx) {
 }
 
 ScreenId PlayScreen::update(AppContext& ctx, const FrameInput& in) {
-    if (state_ == State::Paused) {
-        if (in.down & KEY_START) togglePause(ctx, false);
-        if (in.repeat & kMenuUp) pauseChoice_ = (pauseChoice_ + 2) % 3;
-        if (in.repeat & kMenuDown) pauseChoice_ = (pauseChoice_ + 1) % 3;
+    // Pause and fail menus, like lazer's GameplayMenuOverlay: Continue/Retry/Quit
+    // when paused, Retry/Quit after a fail.
+    bool failMenu = state_ == State::Failed && msSince(stateTick_) > kFailAnimMs;
+    if (state_ == State::Paused || failMenu) {
+        const int n = failMenu ? 2 : 3;
+        int before = pauseChoice_;
+        if (in.repeat & kMenuUp) pauseChoice_ = (pauseChoice_ + n - 1) % n;
+        if (in.repeat & kMenuDown) pauseChoice_ = (pauseChoice_ + 1) % n;
+        if (pauseChoice_ != before) platform::Sfx::get().play("menu-hover");
         int choice = -1;
         if (in.down & KEY_A) choice = pauseChoice_;
-        if (in.down & KEY_B) choice = 0;
+        if (!failMenu && (in.down & (KEY_B | KEY_START))) choice = 0;
         if (in.touch.down) {
-            for (int i = 0; i < 3; ++i) {
-                float y = 60.0f + i * 44.0f;
-                if (in.touch.x >= 60 && in.touch.x <= 260 && in.touch.y >= y && in.touch.y <= y + 36) choice = i;
+            for (int i = 0; i < n; ++i) {
+                float y = menuButtonY(i);
+                if (in.touch.x >= kMenuX && in.touch.x <= kMenuX + kMenuW && in.touch.y >= y && in.touch.y <= y + kMenuH)
+                    choice = i;
             }
         }
-        if (choice == 0) togglePause(ctx, false);
-        else if (choice == 1) restart(ctx);
-        else if (choice == 2) {
+        // Map the fail menu's two buttons onto Retry/Quit.
+        if (failMenu && choice >= 0) choice += 1;
+        if (choice == 0) {
+            platform::Sfx::get().play("menu-back");
+            togglePause(ctx, false);
+        } else if (choice == 1) {
+            platform::Sfx::get().play("menu-confirm");
+            ++retries_;
+            restart(ctx);
+        } else if (choice == 2) {
             leave(ctx);
             return ScreenId::SongSelect;
         }
@@ -406,6 +430,7 @@ ScreenId PlayScreen::update(AppContext& ctx, const FrameInput& in) {
         if (game_.failed()) {
             state_ = State::Failed;
             stateTick_ = svcGetSystemTick();
+            pauseChoice_ = 0;
         } else if (game_.finished()) {
             state_ = State::Finished;
             stateTick_ = svcGetSystemTick();
@@ -416,11 +441,7 @@ ScreenId PlayScreen::update(AppContext& ctx, const FrameInput& in) {
         double k = std::min(1.0, t / 1500.0);
         ctx.music.setVolume(ctx.settings.musicVolume * static_cast<float>(1.0 - k));
         ctx.music.setRate(mods_.rate() * (1.0 - 0.75 * k));
-        if (t > 1800.0) {
-            finish(ctx);
-            leave(ctx);
-            return ScreenId::Results;
-        }
+        if (t > kFailAnimMs && ctx.music.isOpen()) ctx.music.setPaused(true);
     } else if (state_ == State::Finished) {
         feedInputs(ctx); // keep the cursor alive
         if (now_ > endTime_ + 1200.0 || msSince(stateTick_) > 2500.0 || (in.down & KEY_A)) {
@@ -443,7 +464,7 @@ void PlayScreen::draw(AppContext& ctx) {
     beginBottom(theme::background);
     backgrounds().drawBottom(std::min(0.9f, bgDim_ + 0.15f)); // the playfield needs more contrast
     drawPlayfield(ctx);
-    if (state_ == State::Paused) drawPauseMenu();
+    if (state_ == State::Paused || (state_ == State::Failed && msSince(stateTick_) > kFailAnimMs)) drawPauseMenu();
 }
 
 void PlayScreen::drawPlayfield(AppContext&) {
@@ -663,13 +684,29 @@ void PlayScreen::drawHud(AppContext& ctx) {
 
     if (!ctx.audioOk) text("No audio: sdmc:/3ds/dspfirm.cdc missing", 12, 66, 0.4f, theme::meh);
 
+    drawLoaderCard(ctx);
     if (state_ == State::Failed) {
-        float k = clamp01(msSince(stateTick_) / 400.0);
-        rect(0, 0, kTopWidth, kScreenHeight, Rgba(0, 0, 0, 0.5f * k));
-        textCentered("Failed", 200, 110, 1.4f, theme::miss.fade(k));
+        // The playfield drops away while the music winds down (lazer's fail
+        // animation), then the fail menu comes up.
+        float k = clamp01(msSince(stateTick_) / kFailAnimMs);
+        rect(0, 0, kTopWidth, kScreenHeight, Rgba(0.35f, 0, 0.05f, 0.35f * k));
+        rect(0, 0, kTopWidth, kScreenHeight, Rgba(0, 0, 0, 0.45f * k));
+        float t = clamp01((msSince(stateTick_) - kFailAnimMs * 0.6) / 400.0);
+        if (t > 0.0f) {
+            float e = easeOutCubic(t);
+            textCentered("failed", 200, 100 - 12 * (1 - e), 1.5f, theme::miss.fade(e));
+            if (retries_ > 0) {
+                std::snprintf(buf, sizeof(buf), "retried %d time%s", retries_, retries_ == 1 ? "" : "s");
+                textCentered(buf, 200, 136, 0.5f, theme::textDim.fade(e));
+            }
+        }
     } else if (state_ == State::Paused) {
-        rect(0, 0, kTopWidth, kScreenHeight, Rgba(0, 0, 0, 0.6f));
-        textCentered("Paused", 200, 110, 1.2f, theme::text);
+        float e = easeOutCubic(clamp01(msSince(stateTick_) / 250.0));
+        rect(0, 0, kTopWidth, kScreenHeight, Rgba(0, 0, 0, 0.6f * e));
+        textCentered("paused", 200, 100 - 10 * (1 - e), 1.5f, theme::text.fade(e));
+        std::snprintf(buf, sizeof(buf), "%s  -  retried %d time%s", formatTime(std::max(0.0, now_ - map_.firstObjectTime())).c_str(),
+                      retries_, retries_ == 1 ? "" : "s");
+        textCentered(buf, 200, 136, 0.5f, theme::textDim.fade(e));
     } else if (state_ == State::Finished) {
         float k = clamp01(msSince(stateTick_) / 600.0);
         textCentered("Cleared", 200, 120, 1.2f, theme::great.fade(k));
@@ -677,16 +714,43 @@ void PlayScreen::drawHud(AppContext& ctx) {
 }
 
 void PlayScreen::drawPauseMenu() {
-    rect(0, 0, kBottomWidth, kScreenHeight, Rgba(0, 0, 0, 0.7f));
-    const char* labels[] = {"Continue", "Retry", "Quit"};
-    const Rgba colors[] = {theme::great, theme::meh, theme::miss};
-    for (int i = 0; i < 3; ++i) {
-        float y = 60.0f + i * 44.0f;
+    const bool fail = state_ == State::Failed;
+    float e = easeOutCubic(clamp01((msSince(stateTick_) - (fail ? kFailAnimMs : 0.0)) / 300.0));
+    rect(0, 0, kBottomWidth, kScreenHeight, Rgba(0, 0, 0, 0.75f * e));
+    static const char* const kPause[] = {"Continue", "Retry", "Quit"};
+    static const char* const kFail[] = {"Retry", "Quit"};
+    const Rgba pauseColors[] = {Rgba::hex(0x88b300), Rgba::hex(0xffaa22), Rgba::hex(0xc0283a)};
+    const int n = fail ? 2 : 3;
+    for (int i = 0; i < n; ++i) {
+        // Buttons slide in one after another.
+        float ei = easeOutQuint(clamp01((msSince(stateTick_) - (fail ? kFailAnimMs : 0.0) - 60.0 * i) / 350.0));
+        float y = menuButtonY(i);
+        float x = kMenuX + 40.0f * (1.0f - ei);
         bool sel = i == pauseChoice_;
-        roundRect(60, y, 200, 36, 8, sel ? theme::surfaceHigh : theme::surface);
-        rect(60, y + 8, 4, 20, colors[i]);
-        textCentered(labels[i], 160, y + 18, 0.6f, sel ? theme::text : theme::textDim);
+        Rgba c = pauseColors[fail ? i + 1 : i];
+        skewRect(x, y, kMenuW, kMenuH, 6.0f, (sel ? c : scaleRgb(c, 0.35f)).fade(ei));
+        if (sel) skewRect(x - 3, y + kMenuH - 3, kMenuW, 3, 0.5f, Rgba(1, 1, 1, 0.5f * ei));
+        textCentered(fail ? kFail[i] : kPause[i], x + 3 + kMenuW / 2, y + kMenuH / 2, 0.6f,
+                     (sel ? theme::text : theme::textDim).fade(ei));
     }
+}
+
+// The beatmap card shown while gameplay starts (lazer's player loader).
+void PlayScreen::drawLoaderCard(AppContext&) {
+    if (retries_ > 0 || !song_) return;
+    double t = msSince(loadTick_);
+    if (t > 2400.0) return;
+    float in = easeOutCubic(clamp01(t / 350.0));
+    float out = 1.0f - clamp01((t - 1800.0) / 600.0);
+    float a = in * out;
+    float y = 64.0f + 14.0f * (1.0f - in);
+    skewRect(36, y, 320, 104, 10.0f, Rgba(0.05f, 0.05f, 0.08f, 0.85f * a));
+    rect(46, y, 4, 104, accentFor(song_->folder).fade(a));
+    text(ellipsize(song_->displayTitle(), 0.7f, 290.0f), 60, y + 10, 0.7f, theme::text.fade(a));
+    text(ellipsize(song_->displayArtist(), 0.5f, 290.0f), 60, y + 36, 0.5f, theme::textDim.fade(a));
+    text(ellipsize("[" + map_.version + "]  mapped by " + map_.creator, 0.42f, 290.0f), 60, y + 58, 0.42f,
+         accentFor(song_->folder).fade(a));
+    drawModTags(mods_, 60.0f, y + 78.0f, 0.9f);
 }
 
 } // namespace ui

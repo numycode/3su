@@ -63,7 +63,8 @@ void beginFrame();
 void endFrame();
 void beginTop(Rgba clear);
 void beginBottom(Rgba clear);
-void selectTop(); // draw on the top screen again without clearing it
+void selectTop();    // draw on the top screen again without clearing it
+void selectBottom(); // same for the bottom screen
 
 // Shapes.
 void rect(float x, float y, float w, float h, Rgba c);
@@ -74,6 +75,8 @@ void ring(float x, float y, float radius, float thickness, Rgba c, int segments 
 void arc(float x, float y, float radius, float thickness, float startAngle, float sweep, Rgba c, int segments = 32);
 void line(float x0, float y0, float x1, float y1, float thickness, Rgba c);
 void triangle(float x0, float y0, float x1, float y1, float x2, float y2, Rgba c);
+// Parallelogram leaning right by `skew` px over its height, like lazer's wedges.
+void skewRect(float x, float y, float w, float h, float skew, Rgba c);
 // A texture image at (x, y), darkened towards black by `dim` (0..1).
 void image(const C2D_Image& img, float x, float y, float alpha = 1.0f, float dim = 0.0f, float scale = 1.0f);
 
@@ -86,6 +89,15 @@ float textHeight(float scale); // height of a line of digits at `scale`
 void textCentered(const std::string& s, float cx, float cy, float scale, Rgba c);
 // Truncates with "..." to fit maxWidth.
 std::string ellipsize(const std::string& s, float scale, float maxWidth);
+
+// A stable accent colour for a key (song folder), from the theme palette.
+Rgba accentFor(const std::string& key);
+
+// Easing (t in 0..1), as in lazer's transforms.
+float easeOutCubic(float t);
+float easeOutQuint(float t);
+float easeOutBack(float t); // overshoots a little, for pop-ins
+float clamp01(float t);
 
 // Formatting helpers.
 std::string formatScore(long long score); // 1,234,567

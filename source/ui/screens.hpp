@@ -35,6 +35,7 @@ struct PlayResult {
     bool autoplay = false;
     core::ModSet mods;
     int maxComboPossible = 0;
+    double window300 = 0.0, window100 = 0.0, window50 = 0.0; // hit windows (ms) for the timing graph
 };
 
 struct AppContext {
@@ -59,8 +60,18 @@ private:
     void select(AppContext& ctx, int index);
     void updatePreview(AppContext& ctx);
 
-    float scroll_ = 0.0f;       // carousel scroll in pixels (selected row position)
+    void selectSet(AppContext& ctx, int firstIndex);
+    void randomSet(AppContext& ctx);
+
+    float scroll_ = 0.0f;       // carousel scroll: content y at the top of the carousel
     float targetScroll_ = 0.0f;
+    bool freeScroll_ = false;   // dragged or flung by touch: don't snap back to the selection
+    float fling_ = 0.0f;        // px per frame after a touch fling
+    bool dragging_ = false;
+    float dragStartX_ = 0, dragStartY_ = 0, dragLastY_ = 0, dragScroll0_ = 0, dragMoved_ = 0;
+    u64 enterTick_ = 0;
+    u64 offsetTick_ = 0;        // last L/R offset change, for the toast
+    u32 random_ = 0x3517u;
     u64 selectTick_ = 0;
     bool previewPending_ = false;
     std::vector<std::string> titleCache_;
@@ -90,6 +101,7 @@ private:
     void drawPlayfield(AppContext& ctx);
     void drawHud(AppContext& ctx);
     void drawPauseMenu();
+    void drawLoaderCard(AppContext& ctx);
 
     const platform::SongEntry* song_ = nullptr;
     core::Beatmap map_;
@@ -114,6 +126,8 @@ private:
     int lastCombo_ = 0;
     double comboPulse_ = -1e9;
     float bgDim_ = 0.7f;
+    u64 loadTick_ = 0;
+    int retries_ = 0;
     core::Vec2 padCursor_;   // circle pad cursor, osu!px
     int padHeld_ = 0;        // click buttons held in circle pad cursor mode
     u64 padTick_ = 0;
@@ -136,8 +150,13 @@ private:
 
 class ResultsScreen {
 public:
+    void enter(AppContext& ctx);
     ScreenId update(AppContext& ctx, const FrameInput& in);
     void draw(AppContext& ctx);
+
+private:
+    u64 enterTick_ = 0;
+    bool rankSound_ = false;
 };
 
 } // namespace ui

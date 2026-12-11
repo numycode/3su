@@ -156,6 +156,7 @@ int main(int, char**) {
     ui::ScreenId screen = ui::ScreenId::SongSelect;
     songSelect.enter(ctx);
     bool wasTouching = false;
+    u64 transitionTick = svcGetSystemTick(); // screens fade in from black, like lazer's screen stack
 
     while (aptMainLoop() && screen != ui::ScreenId::Quit) {
         ui::FrameInput in = readFrameInput(wasTouching);
@@ -188,7 +189,9 @@ int main(int, char**) {
             }
             if (next == ui::ScreenId::SongSelect && screen != ui::ScreenId::Settings) songSelect.enter(ctx);
             if (next == ui::ScreenId::Settings) settings.enter(ctx);
+            if (next == ui::ScreenId::Results) results.enter(ctx);
             screen = next;
+            transitionTick = svcGetSystemTick();
         }
 
         ui::beginFrame();
@@ -198,6 +201,17 @@ int main(int, char**) {
         case ui::ScreenId::Results: results.draw(ctx); break;
         case ui::ScreenId::Settings: settings.draw(ctx); break;
         case ui::ScreenId::Quit: break;
+        }
+        {
+            constexpr float kFadeMs = 280.0f;
+            float t = static_cast<float>((svcGetSystemTick() - transitionTick) / CPU_TICKS_PER_MSEC) / kFadeMs;
+            if (t < 1.0f) {
+                ui::Rgba black(0, 0, 0, 1.0f - ui::easeOutCubic(t));
+                ui::selectTop();
+                ui::rect(0, 0, ui::kTopWidth, ui::kScreenHeight, black);
+                ui::selectBottom();
+                ui::rect(0, 0, ui::kBottomWidth, ui::kScreenHeight, black);
+            }
         }
         if (ctx.settings.perfOverlay) drawPerfOverlay(ctx);
         ui::endFrame();
