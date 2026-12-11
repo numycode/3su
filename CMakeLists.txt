@@ -11,6 +11,7 @@ add_library(3su_core STATIC
     source/core/curve.cpp
     source/core/difficulty.cpp
     source/core/gameplay.cpp
+    source/core/mods.cpp
     source/core/score.cpp
 )
 target_include_directories(3su_core PUBLIC source/core)

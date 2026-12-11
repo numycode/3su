@@ -3,6 +3,7 @@
 #include <cstdio>
 
 #include "gfx.hpp"
+#include "mod_select.hpp"
 #include "screens.hpp"
 
 namespace ui {
@@ -18,8 +19,7 @@ struct Box {
 };
 
 const Box kPlayButton{12, 196, 186, 36};
-const Box kAutoChip{206, 196, 48, 36};
-const Box kNoFailChip{260, 196, 48, 36};
+const Box kModsButton{206, 196, 102, 36};
 const Box kOffsetMinus{196, 150, 28, 26};
 const Box kOffsetPlus{280, 150, 28, 26};
 
@@ -40,11 +40,6 @@ void statBar(float x, float y, const char* label, float value, Rgba color) {
     char buf[16];
     std::snprintf(buf, sizeof(buf), "%.1f", static_cast<double>(value));
     text(buf, x + 146, y, 0.42f, theme::text);
-}
-
-void chip(const Box& b, const char* label, bool on, Rgba color) {
-    roundRect(b.x, b.y, b.w, b.h, 8, on ? color : theme::surface);
-    textCentered(label, b.x + b.w / 2, b.y + b.h / 2, 0.45f, on ? theme::background : theme::textDim);
 }
 
 } // namespace
@@ -88,12 +83,21 @@ void SongSelectScreen::updatePreview(AppContext& ctx) {
         return;
     }
     ctx.music.setVolume(ctx.settings.musicVolume * 0.7f);
+    ctx.music.setRate(core::ModSet::fromBits(ctx.settings.mods).rate());
     double start = song.meta.previewTime >= 0 ? song.meta.previewTime : 0.0;
     ctx.music.play(start);
 }
 
 ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
     auto& songs = ctx.library.songs;
+    core::ModSet mods = core::ModSet::fromBits(ctx.settings.mods);
+    if (modSelect_.update(mods, in.down, in.repeat, in.touch.down, in.touch.x, in.touch.y)) {
+        if (mods.bits() != ctx.settings.mods) {
+            ctx.settings.mods = mods.bits();
+            if (ctx.music.isOpen()) ctx.music.setRate(mods.rate()); // hear the rate right away
+        }
+        return ScreenId::SongSelect;
+    }
     if (in.down & KEY_START) return ScreenId::Quit;
 
     if (!songs.empty()) {
@@ -116,8 +120,11 @@ ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
         }
     }
 
-    if (in.down & KEY_X) ctx.settings.autoplay = !ctx.settings.autoplay;
-    if (in.down & KEY_Y) ctx.settings.noFail = !ctx.settings.noFail;
+    if (in.down & KEY_X) modSelect_.show();
+    if (in.down & KEY_Y) {
+        mods.toggle(core::Mod::Autoplay);
+        ctx.settings.mods = mods.bits();
+    }
     if (in.repeat & KEY_L) ctx.settings.audioOffsetMs = std::max(-300, ctx.settings.audioOffsetMs - 5);
     if (in.repeat & KEY_R) ctx.settings.audioOffsetMs = std::min(300, ctx.settings.audioOffsetMs + 5);
 
@@ -125,8 +132,7 @@ ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
     if (in.touch.down) {
         const float tx = in.touch.x, ty = in.touch.y;
         if (kPlayButton.contains(tx, ty)) play = true;
-        else if (kAutoChip.contains(tx, ty)) ctx.settings.autoplay = !ctx.settings.autoplay;
-        else if (kNoFailChip.contains(tx, ty)) ctx.settings.noFail = !ctx.settings.noFail;
+        else if (kModsButton.contains(tx, ty)) modSelect_.show();
         else if (kOffsetMinus.contains(tx, ty)) ctx.settings.audioOffsetMs = std::max(-300, ctx.settings.audioOffsetMs - 5);
         else if (kOffsetPlus.contains(tx, ty)) ctx.settings.audioOffsetMs = std::min(300, ctx.settings.audioOffsetMs + 5);
     }
@@ -204,12 +210,15 @@ void SongSelectScreen::draw(AppContext& ctx) {
         std::string mapper = "[" + m.version + "]  mapped by " + m.creator;
         text(ellipsize(mapper, 0.42f, 284.0f), 18, 52, 0.42f, folderColor(s.folder));
 
-        statBar(18, 72, "CS", m.circleSize, theme::accentAlt);
-        statBar(18, 88, "AR", static_cast<float>(m.ar()), theme::accent);
-        statBar(18, 104, "OD", m.overallDifficulty, theme::ok);
-        statBar(18, 120, "HP", m.hpDrainRate, theme::meh);
+        // Stats with mods applied, AR/OD at the playback rate (like lazer).
+        core::ModSet mods = core::ModSet::fromBits(ctx.settings.mods);
+        core::DifficultySettings ds = core::rateAdjustedForDisplay(core::adjustedDifficulty(m, mods), mods.rate());
+        statBar(18, 72, "CS", ds.cs, theme::accentAlt);
+        statBar(18, 88, "AR", ds.ar, theme::accent);
+        statBar(18, 104, "OD", ds.od, theme::ok);
+        statBar(18, 120, "HP", ds.hp, theme::meh);
 
-        std::snprintf(buf, sizeof(buf), "%s", formatTime(m.lastTimeMs - m.firstTimeMs).c_str());
+        std::snprintf(buf, sizeof(buf), "%s", formatTime((m.lastTimeMs - m.firstTimeMs) / mods.rate()).c_str());
         text("length", 230, 72, 0.4f, theme::textDim);
         text(buf, 300, 70, 0.5f, theme::text, Align::Right);
         std::snprintf(buf, sizeof(buf), "%d", m.circleCount);
@@ -236,11 +245,25 @@ void SongSelectScreen::draw(AppContext& ctx) {
               songs.empty() ? theme::surface : theme::accent);
     textCentered("Play  (A)", kPlayButton.x + kPlayButton.w / 2, kPlayButton.y + kPlayButton.h / 2, 0.62f,
                  songs.empty() ? theme::textDim : theme::background);
-    chip(kAutoChip, "Auto", ctx.settings.autoplay, theme::accentAlt);
-    chip(kNoFailChip, "NF", ctx.settings.noFail, theme::ok);
+    {
+        core::ModSet mods = core::ModSet::fromBits(ctx.settings.mods);
+        const Box& b = kModsButton;
+        roundRect(b.x, b.y, b.w, b.h, 10, theme::surface);
+        if (mods.empty()) {
+            textCentered("Mods  (X)", b.x + b.w / 2, b.y + b.h / 2, 0.5f, theme::textDim);
+        } else {
+            // Tags, shrunk to fit.
+            int n = 0;
+            for (int i = 0; i < static_cast<int>(core::Mod::Count); ++i) n += mods.has(static_cast<core::Mod>(i));
+            float scale = std::min(1.0f, (b.w - 8.0f) / (n * 32.0f));
+            drawModTags(mods, b.x + 4, b.y + b.h / 2 - 8.0f * scale, scale);
+        }
+    }
 
     if (!ctx.audioOk) text("No sound: dump DSP firmware to sdmc:/3ds/dspfirm.cdc", 14, 178, 0.38f, theme::meh);
     else if (!ctx.message.empty()) text(ellipsize(ctx.message, 0.38f, 296.0f), 14, 178, 0.38f, theme::miss);
+
+    modSelect_.draw(core::ModSet::fromBits(ctx.settings.mods));
 }
 
 } // namespace ui

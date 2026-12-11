@@ -47,6 +47,10 @@ public:
     bool playing() const { return started_ && !paused_ && !ended(); }
     bool ended() const;
     void setVolume(float v);
+    // Playback rate (DT/NC 1.5, HT 0.75). Changes the DSP sample rate, so the
+    // pitch moves with it; positionMs stays in track time.
+    void setRate(double rate);
+    double rate() const { return rate_; }
 
     // Position of the sample the DSP is playing now, in ms. Advances in
     // DSP-frame steps (~5 ms); smooth it with GameClock.
@@ -71,6 +75,7 @@ private:
     bool paused_ = false;
     int channel_ = 0;
     float volume_ = 1.0f;
+    double rate_ = 1.0;
 
     static constexpr int kBufferCount = 6;
     static constexpr int kFramesPerBuffer = 2048;
@@ -86,6 +91,9 @@ private:
 class GameClock {
 public:
     void reset(double songMs);
+    // Song ms per real ms (the mod playback rate).
+    void setRate(double rate);
+    double rate() const { return rate_; }
     double now() const { return at(svcGetSystemTick()); }
     double at(u64 tick) const;
     void setPaused(bool paused);
@@ -99,6 +107,7 @@ private:
     bool paused_ = false;
     double pausedAt_ = 0.0;
     double lastAudioMs_ = -1e9;
+    double rate_ = 1.0;
 };
 
 } // namespace platform

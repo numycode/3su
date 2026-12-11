@@ -153,6 +153,11 @@ struct ParseOptions {
 bool parseBeatmap(const std::string& text, Beatmap& out, std::string* error = nullptr,
                   const ParseOptions& options = {});
 
+// Recompute derived data (slider paths and nested objects, combos, spinner
+// requirements, stacking) from the raw objects and difficulty. parseBeatmap
+// calls this; mods call it again after changing difficulty or positions.
+void postProcessBeatmap(Beatmap& map);
+
 // Default combo colours used when the map defines none (original palette).
 const std::vector<Color>& defaultComboColors();
 

@@ -3,6 +3,7 @@
 #include <cstdio>
 
 #include "gfx.hpp"
+#include "mod_select.hpp"
 #include "screens.hpp"
 
 namespace ui {
@@ -52,6 +53,9 @@ void ResultsScreen::draw(AppContext& ctx) {
 
     core::Rank rank = r.failed ? core::Rank::F : s.rank();
     Rgba rc = rankColor(rank);
+    // ModHidden.AdjustRank: SS and S become their silver variants.
+    if (r.mods.has(core::Mod::Hidden) && (rank == core::Rank::SS || rank == core::Rank::S))
+        rc = rank == core::Rank::SS ? Rgba::hex(0xe8ecf2) : Rgba::hex(0xc0c6d0);
     circle(90, 136, 62, rc.withAlpha(0.18f));
     ring(90, 136, 62, 5, rc, 48);
     textCentered(core::rankName(rank), 90, 136, 1.9f, rc);
@@ -70,15 +74,7 @@ void ResultsScreen::draw(AppContext& ctx) {
         textCentered("FAILED", tx + 30, 190, 0.45f, theme::background);
         tx += 66.0f;
     }
-    if (r.autoplay) {
-        roundRect(tx, 180, 50, 20, 5, theme::accentAlt);
-        textCentered("AUTO", tx + 25, 190, 0.45f, theme::background);
-        tx += 56.0f;
-    }
-    if (ctx.settings.noFail) {
-        roundRect(tx, 180, 36, 20, 5, theme::ok);
-        textCentered("NF", tx + 18, 190, 0.45f, theme::background);
-    }
+    drawModTags(r.mods, tx, 182.0f, 1.1f);
 
     // ---- Bottom screen ----
     beginBottom(theme::background);

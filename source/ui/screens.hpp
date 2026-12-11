@@ -9,6 +9,7 @@
 #include "beatmap.hpp"
 #include "gameplay.hpp"
 #include "input.hpp"
+#include "mod_select.hpp"
 #include "storage.hpp"
 
 namespace ui {
@@ -32,6 +33,7 @@ struct PlayResult {
     std::vector<double> hitOffsets;
     bool failed = false;
     bool autoplay = false;
+    core::ModSet mods;
     int maxComboPossible = 0;
 };
 
@@ -61,6 +63,7 @@ private:
     bool previewPending_ = false;
     std::vector<std::string> titleCache_;
     std::vector<std::string> subCache_;
+    ModSelectOverlay modSelect_;
 };
 
 class PlayScreen {
@@ -95,6 +98,7 @@ private:
     State state_ = State::Playing;
     bool musicStarted_ = false;
     bool autoplay_ = false;
+    core::ModSet mods_;
     double now_ = 0.0;
     double startTime_ = 0.0;
     double endTime_ = 0.0;

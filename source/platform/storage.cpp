@@ -147,8 +147,7 @@ void Settings::load() {
         std::string value = line.substr(eq + 1);
         if (key == "audio_offset_ms") audioOffsetMs = std::clamp(std::atoi(value.c_str()), -300, 300);
         else if (key == "music_volume") musicVolume = std::clamp(static_cast<float>(std::atof(value.c_str())), 0.0f, 1.0f);
-        else if (key == "no_fail") noFail = value == "1";
-        else if (key == "autoplay") autoplay = value == "1";
+        else if (key == "mods") mods = static_cast<uint32_t>(std::strtoul(value.c_str(), nullptr, 10));
         else if (key == "last_song") lastSong = value;
     }
 }
@@ -160,8 +159,8 @@ void Settings::save() const {
     out += buf;
     std::snprintf(buf, sizeof(buf), "music_volume=%.2f\n", static_cast<double>(musicVolume));
     out += buf;
-    out += std::string("no_fail=") + (noFail ? "1" : "0") + "\n";
-    out += std::string("autoplay=") + (autoplay ? "1" : "0") + "\n";
+    std::snprintf(buf, sizeof(buf), "mods=%lu\n", static_cast<unsigned long>(mods));
+    out += buf;
     out += "last_song=" + lastSong + "\n";
     writeTextFile(kSettingsPath, out);
 }

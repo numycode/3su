@@ -79,7 +79,9 @@ struct ScoreState {
     double accuracy = 1.0;
     double health = 1.0;
     bool failed = false;
-    int64_t score = 0;
+    int64_t score = 0;            // with the mod multiplier
+    int64_t scoreWithoutMods = 0;
+    int livesUsed = 0;            // Easy's extra lives spent
 
     int judged() const { return great + ok + meh + miss; }
     Rank rank() const;
@@ -91,9 +93,12 @@ public:
     // order (nested objects first, then their parent, in beatmap order).
     void reset(const std::vector<JudgementResult>& perfect);
     void apply(const JudgementResult& r, ScoreState& s);
+    void setScoreMultiplier(double m) { scoreMultiplier_ = m; }
 
 private:
     void updateScore(ScoreState& s) const;
+
+    double scoreMultiplier_ = 1.0;
 
     double maximumComboPortion_ = 0.0;
     int maximumAccuracyJudgementCount_ = 0;

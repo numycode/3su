@@ -274,7 +274,7 @@ void AudioStream::play(double ms) {
 
     ndspChnReset(channel_);
     ndspChnSetInterp(channel_, NDSP_INTERP_LINEAR);
-    ndspChnSetRate(channel_, static_cast<float>(decoder_->rate()));
+    ndspChnSetRate(channel_, static_cast<float>(decoder_->rate() * rate_));
     ndspChnSetFormat(channel_, decoder_->channels() == 2 ? NDSP_FORMAT_STEREO_PCM16 : NDSP_FORMAT_MONO_PCM16);
     setVolume(volume_);
 
@@ -294,6 +294,11 @@ void AudioStream::play(double ms) {
 void AudioStream::setPaused(bool p) {
     paused_ = p;
     if (audioAvailable() && started_) ndspChnSetPaused(channel_, p);
+}
+
+void AudioStream::setRate(double rate) {
+    rate_ = rate > 0.0 ? rate : 1.0;
+    if (audioAvailable() && started_ && decoder_) ndspChnSetRate(channel_, static_cast<float>(decoder_->rate() * rate_));
 }
 
 void AudioStream::setVolume(float v) {
@@ -371,7 +376,14 @@ void GameClock::reset(double songMs) {
 
 double GameClock::at(u64 tick) const {
     if (paused_) return pausedAt_;
-    return baseMs_ + (static_cast<double>(tick) - static_cast<double>(baseTick_)) / kTicksPerMs;
+    return baseMs_ + (static_cast<double>(tick) - static_cast<double>(baseTick_)) / kTicksPerMs * rate_;
+}
+
+void GameClock::setRate(double rate) {
+    double current = now();
+    baseTick_ = svcGetSystemTick();
+    baseMs_ = paused_ ? pausedAt_ : current;
+    rate_ = rate > 0.0 ? rate : 1.0;
 }
 
 void GameClock::setPaused(bool p) {

@@ -92,6 +92,8 @@ bool PlayScreen::load(AppContext& ctx, const platform::SongEntry& song, std::str
         return false;
     }
     if (!core::parseBeatmap(text, map_, error)) return false;
+    mods_ = core::ModSet::fromBits(ctx.settings.mods);
+    core::applyMods(map_, mods_);
 
     ctx.music.close();
     if (ctx.audioOk) {
@@ -102,14 +104,18 @@ bool PlayScreen::load(AppContext& ctx, const platform::SongEntry& song, std::str
         }
         ctx.music.setVolume(ctx.settings.musicVolume);
     }
-    autoplay_ = ctx.settings.autoplay;
+    // DT/NC/HT: the track plays at the mod rate and the song clock follows it.
+    // (DT and HT change pitch too for now: keeping pitch needs time stretching.)
+    ctx.music.setRate(mods_.rate());
+    clock_.setRate(mods_.rate());
+    autoplay_ = mods_.has(core::Mod::Autoplay);
     restart(ctx);
     return true;
 }
 
 void PlayScreen::restart(AppContext& ctx) {
     core::GameplayOptions opt;
-    opt.noFail = ctx.settings.noFail;
+    opt.mods = mods_;
     game_.load(map_, opt);
     if (autoplay_) autoInputs_ = core::generateAutoplay(map_);
     autoIndex_ = 0;
@@ -142,7 +148,8 @@ void PlayScreen::leave(AppContext& ctx) {
 }
 
 double PlayScreen::gameTimeAt(u64 tick, const AppContext& ctx) const {
-    return clock_.at(tick) - ctx.settings.audioOffsetMs;
+    // The offset is real time (output latency); in song time it scales with the rate.
+    return clock_.at(tick) - ctx.settings.audioOffsetMs * mods_.rate();
 }
 
 bool PlayScreen::canSkip() const { return map_.firstObjectTime() - game_.difficulty().preempt - now_ > 3000.0; }
@@ -208,6 +215,7 @@ void PlayScreen::finish(AppContext& ctx) {
     r.score = game_.score();
     r.failed = game_.failed();
     r.autoplay = autoplay_;
+    r.mods = mods_;
     r.maxComboPossible = core::maxComboOf(map_);
     r.hitOffsets.clear();
     for (const auto& e : game_.hitEvents()) {
@@ -260,6 +268,10 @@ ScreenId PlayScreen::update(AppContext& ctx, const FrameInput& in) {
         feedInputs(ctx);
         game_.update(now_);
 
+        if (game_.failed() && mods_.restartOnFail()) {
+            restart(ctx); // Perfect restarts straight away, like lazer
+            return ScreenId::Play;
+        }
         if (game_.failed()) {
             state_ = State::Failed;
             stateTick_ = svcGetSystemTick();
@@ -300,6 +312,7 @@ void PlayScreen::drawPlayfield(AppContext&) {
     const auto& d = game_.difficulty();
     const float r = static_cast<float>(d.radius) * kScale;
     const double t = now_;
+    const bool hidden = mods_.has(core::Mod::Hidden);
 
     // Playfield frame.
     rect(kOffsetX - 2, kOffsetY - 2, core::kPlayfieldWidth * kScale + 4, core::kPlayfieldHeight * kScale + 4,
@@ -319,6 +332,9 @@ void PlayScreen::drawPlayfield(AppContext&) {
         Rgba combo = comboColor(map_, o.comboIndex);
         double appear = o.time - d.preempt;
         float fadeIn = clamp01((t - appear) / d.fadeIn);
+        // Hidden (OsuModHidden): no approach circles; circles fade out early,
+        // slider bodies fade out over the slider.
+        float circleAlpha = hidden ? core::hiddenAlpha(core::hiddenFadeFor(o, d.preempt, false), appear, t) : fadeIn;
         core::Vec2 sp = toScreen(o.pos);
 
         if (o.type == core::ObjectType::Spinner) {
@@ -331,7 +347,7 @@ void PlayScreen::drawPlayfield(AppContext&) {
             ring(c.x, c.y, bigR, 3.0f, Rgba(1, 1, 1, 0.35f * a), 48);
             arc(c.x, c.y, bigR + 2.0f, 5.0f, -kPi / 2, progress * 2 * kPi, theme::accent.fade(a), 48);
             float time01 = clamp01((t - o.time) / (o.endTime - o.time));
-            ring(c.x, c.y, bigR * (1.0f - time01) + 6.0f, 2.0f, theme::accentAlt.fade(a * 0.8f), 40);
+            if (!hidden) ring(c.x, c.y, bigR * (1.0f - time01) + 6.0f, 2.0f, theme::accentAlt.fade(a * 0.8f), 40);
             float ang = s.spinAngle - kPi / 2;
             circle(c.x + std::cos(ang) * 40.0f, c.y + std::sin(ang) * 40.0f, 8.0f, Rgba(1, 1, 1, a));
             circle(c.x, c.y, 10.0f, (progress >= 1.0f ? theme::great : theme::accent).fade(a));
@@ -343,11 +359,11 @@ void PlayScreen::drawPlayfield(AppContext&) {
         }
 
         if (o.type == core::ObjectType::Slider) {
-            float alpha = fadeIn;
+            float alpha = hidden ? core::hiddenAlpha(core::hiddenFadeFor(o, d.preempt, true), appear, t) : fadeIn;
             if (s.finished) alpha *= 1.0f - clamp01((t - s.judgedAt) / 200.0);
-            if (alpha <= 0.0f) continue;
+            if (s.finished && t - s.judgedAt > 200.0) continue;
             float snake = clamp01((t - appear) / (d.preempt / 3.0));
-            drawSliderBody(o, r, combo, alpha, snake);
+            if (alpha > 0.0f) drawSliderBody(o, r, combo, alpha, snake);
 
             // Ticks still to come in the current span.
             for (const auto& tick : o.ticks) {
@@ -377,9 +393,9 @@ void PlayScreen::drawPlayfield(AppContext&) {
 
             // Head circle until it is hit or missed.
             if (!s.headJudged) {
-                drawHitCircle(sp, r, combo, fadeIn, o.comboNumber);
+                drawHitCircle(sp, r, combo, circleAlpha, o.comboNumber);
                 float approach = 1.0f + 3.0f * (1.0f - clamp01((t - appear) / d.preempt));
-                ring(sp.x, sp.y, r * approach, 2.0f, combo.fade(fadeIn), 40);
+                if (!hidden) ring(sp.x, sp.y, r * approach, 2.0f, combo.fade(fadeIn), 40);
             } else if (s.headHit && t - s.headTime < 200.0) {
                 float k = clamp01((t - s.headTime) / 200.0);
                 drawHitCircle(sp, r, combo, 1.0f - k, 0, 1.0f + 0.4f * k);
@@ -389,9 +405,9 @@ void PlayScreen::drawPlayfield(AppContext&) {
 
         // Circle.
         if (s.result == core::Judgement::None) {
-            drawHitCircle(sp, r, combo, fadeIn, o.comboNumber);
+            drawHitCircle(sp, r, combo, circleAlpha, o.comboNumber);
             float approach = 1.0f + 3.0f * (1.0f - clamp01((t - appear) / d.preempt));
-            ring(sp.x, sp.y, r * approach, 2.0f, combo.fade(fadeIn), 40);
+            if (!hidden) ring(sp.x, sp.y, r * approach, 2.0f, combo.fade(fadeIn), 40);
         } else if (s.result != core::Judgement::Miss) {
             float k = clamp01((t - s.judgedAt) / 200.0);
             if (k < 1.0f) drawHitCircle(sp, r, combo, 1.0f - k, 0, 1.0f + 0.4f * k);
@@ -493,16 +509,11 @@ void PlayScreen::drawHud(AppContext& ctx) {
     rect(0, 236, kTopWidth * progress, 4, now_ < first ? theme::accentAlt : theme::accent);
     text(formatTime(now_ - first) + " / " + formatTime(endTime_ - first), 388, 216, 0.4f, theme::textDim, Align::Right);
 
-    // Mods.
-    float mx = 12.0f;
-    if (autoplay_) {
-        roundRect(mx, 46, 40, 16, 4, theme::accentAlt);
-        textCentered("AUTO", mx + 20, 54, 0.4f, theme::background);
-        mx += 46.0f;
-    }
-    if (ctx.settings.noFail) {
-        roundRect(mx, 46, 30, 16, 4, theme::ok);
-        textCentered("NF", mx + 15, 54, 0.4f, theme::background);
+    // Mods, and Easy's extra lives.
+    float mx = drawModTags(mods_, 12.0f, 46.0f);
+    if (mods_.extraLives() > 0) {
+        std::snprintf(buf, sizeof(buf), "lives %d", game_.livesLeft());
+        text(buf, mx + 2, 46, 0.42f, theme::textDim);
     }
 
     if (!ctx.audioOk) text("No audio: sdmc:/3ds/dspfirm.cdc missing", 12, 66, 0.4f, theme::meh);

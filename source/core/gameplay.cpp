@@ -120,8 +120,10 @@ void Gameplay::load(const Beatmap& map, const GameplayOptions& options) {
     hitEvents_.clear();
     results_.clear();
     state_ = ScoreState{};
-    noFail_ = options.noFail;
+    mods_ = options.mods;
+    livesLeft_ = mods_.extraLives();
     std::vector<JudgementResult> perfect = simulatePerfectPlay(map);
+    score_.setScoreMultiplier(mods_.scoreMultiplier());
     score_.reset(perfect);
     health_.reset(map, perfect);
     firstActive_ = 0;
@@ -142,7 +144,7 @@ void Gameplay::handle(const GameInput& in) {
         // 3su: a new touch starts a fresh spinner angle, so lifting and
         // touching elsewhere does not count as rotation.
         for (size_t i = firstActive_; i < states_.size(); ++i) states_[i].hasAngle = false;
-        tryHit(t);
+        if (!mods_.has(Mod::Relax)) tryHit(t); // Relax: clicks come from relaxStep only
         break;
     case GameInput::Kind::PenMove:
         if (penDown_) penPos_ = in.pos;
@@ -152,7 +154,7 @@ void Gameplay::handle(const GameInput& in) {
         break;
     case GameInput::Kind::ButtonDown:
         // 3su: a button press while the stylus touches counts as another click.
-        if (penDown_) tryHit(t);
+        if (penDown_ && !mods_.has(Mod::Relax)) tryHit(t);
         break;
     case GameInput::Kind::ButtonUp:
         break;
@@ -181,7 +183,7 @@ void Gameplay::step(double t) {
     double previous = time_;
     time_ = std::max(time_, t);
     health_.drain(previous, time_, state_);
-    if (noFail_) state_.failed = false;
+    if (mods_.has(Mod::Relax)) relaxStep(time_);
 
     const auto& objs = map_->objects;
     for (size_t i = firstActive_; i < objs.size(); ++i) {
@@ -205,18 +207,51 @@ void Gameplay::applyResult(size_t index, JudgedKind kind, HitResult type, double
     r.newCombo = top && o.newCombo;
     r.lastInCombo = top && o.lastInCombo;
 
-    // Player applies results to the health processor, then the score processor;
-    // the result that causes a fail still counts.
-    bool failedBefore = state_.failed;
+    // The result that causes a fail still counts towards score.
     score_.apply(r, state_);
-    state_.failed = failedBefore;
     health_.apply(r, state_);
-    if (noFail_) state_.failed = false;
+    // HealthProcessor.meetsAnyFailCondition: the default (health) condition plus mod conditions.
+    bool fail = state_.failed || modFailCondition(mods_, r);
+    state_.failed = false;
+    if (fail) triggerFailure();
     results_.push_back(r);
 
     Judgement j = toJudgement(type);
     if (j != Judgement::None)
         hitEvents_.push_back(HitEvent{t, pos, j, static_cast<int>(index), offset, false});
+}
+
+// Player.onFail with IApplicableFailOverride: No Fail cancels every fail; Easy
+// refills health while it has extra lives left.
+void Gameplay::triggerFailure() {
+    if (!mods_.canFail()) return;
+    if (livesLeft_ > 0) {
+        --livesLeft_;
+        ++state_.livesUsed;
+        state_.health = 1.0;
+        return;
+    }
+    state_.failed = true;
+}
+
+// OsuModRelax.Update: with the stylus on the screen, hovering a circle inside
+// its hit window clicks it. (3su: a stylus has no hover, so "hovering" means
+// touching; holding is the touch itself.)
+void Gameplay::relaxStep(double t) {
+    if (!penDown_) return;
+    const auto& objs = map_->objects;
+    const double radiusSq = diff_.radius * diff_.radius;
+    bool requiresHit = false;
+    for (size_t i = firstActive_; i < objs.size(); ++i) {
+        const HitObject& o = objs[i];
+        if (t < o.time - kRelaxLeniency) break;
+        const ObjectState& s = states_[i];
+        if (o.type == ObjectType::Spinner || s.headJudged) continue;
+        if (distanceSq(penPos_, o.pos) > radiusSq) continue;
+        // HitWindows.CanBeHit: not past the Meh window.
+        if (t - o.time <= diff_.window50) requiresHit = true;
+    }
+    if (requiresHit) tryHit(t);
 }
 
 void Gameplay::finishObject(size_t index, double t) {

@@ -39,8 +39,7 @@ ScanResult scanSongs();
 struct Settings {
     int audioOffsetMs = 0; // positive: notes are judged later
     float musicVolume = 0.8f;
-    bool noFail = false;
-    bool autoplay = false;
+    uint32_t mods = 0;     // core::ModSet bits
     std::string lastSong;  // osuPath of the last selection
 
     void load();

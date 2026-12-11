@@ -27,7 +27,11 @@ Early. Today it has:
 - A dark UI with a lazer-like feel: song-select carousel with preview audio, gameplay HUD
   (score, accuracy, combo, HP, hit-error meter, progress), pause menu, results with
   unstable rate.
-- Auto and No Fail mods, a global audio offset, and intro skip.
+- Mods with lazer's rules and score multipliers: Easy (with two extra lives), No Fail,
+  Half Time, Hard Rock (with the vertical flip), Sudden Death, Perfect, Double Time,
+  Nightcore, Hidden, Relax and Autoplay, picked in a mod select overlay. DT and HT
+  currently shift pitch like NC/DC: keeping the pitch needs time stretching, still to do.
+- A global audio offset and intro skip.
 
 It builds, and the core passes its host tests. It has not been run on hardware or in an
 emulator yet, so expect rough edges.
@@ -49,7 +53,8 @@ Audio must be MP3 or Ogg Vorbis. Settings are stored in `sdmc:/3ds/3su/settings.
 | Song select | D-pad up/down | Previous/next difficulty |
 | Song select | D-pad left/right | Previous/next song |
 | Song select | A or touch Play | Play |
-| Song select | X / Y | Toggle Auto / No Fail |
+| Song select | X or touch Mods | Mod select (A/touch toggles, Y resets, B closes) |
+| Song select | Y | Toggle Autoplay |
 | Song select | L / R | Audio offset -5 / +5 ms |
 | Song select | START | Exit |
 | Playing | Stylus | Tap circles, follow sliders, spin spinners |

@@ -132,7 +132,9 @@ Rank ScoreState::rank() const {
 void ScoreProcessor::reset(const std::vector<JudgementResult>& perfect) {
     // Simulate a perfect play to find the maximums (ScoreProcessor.Reset(storeResults: true)).
     ScoreState sim;
+    double multiplier = scoreMultiplier_;
     *this = ScoreProcessor{};
+    scoreMultiplier_ = multiplier;
     for (const auto& r : perfect) apply(r, sim);
     maximumComboPortion_ = currentComboPortion_;
     maximumAccuracyJudgementCount_ = currentAccuracyJudgementCount_;
@@ -188,7 +190,9 @@ void ScoreProcessor::updateScore(ScoreState& s) const {
                                   : 1.0;
     double total = 500000.0 * s.accuracy * comboProgress + 500000.0 * std::pow(s.accuracy, 5) * accuracyProgress +
                    currentBonusPortion_;
-    s.score = static_cast<int64_t>(std::llround(total));
+    // ScoreProcessor.updateScore: the multiplier applies to the rounded total.
+    s.scoreWithoutMods = static_cast<int64_t>(std::llround(total));
+    s.score = static_cast<int64_t>(std::llround(static_cast<double>(s.scoreWithoutMods) * scoreMultiplier_));
 }
 
 // ---- HealthProcessor --------------------------------------------------------

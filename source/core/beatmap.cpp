@@ -544,17 +544,23 @@ bool parseBeatmap(const std::string& text, Beatmap& m, std::string* error, const
     std::stable_sort(m.objects.begin(), m.objects.end(),
                      [](const HitObject& a, const HitObject& b) { return a.time < b.time; });
 
+    postProcessBeatmap(m);
+    if (m.comboColors.empty()) m.comboColors = defaultComboColors();
+    return true;
+}
+
+void postProcessBeatmap(Beatmap& m) {
     for (auto& o : m.objects) {
+        o.pos = o.rawPos;
         if (o.type == ObjectType::Slider) computeSlider(m, o);
     }
     assignCombos(m);
     computeSpinners(m);
     applyStacking(m);
-
-    if (m.comboColors.empty()) m.comboColors = defaultComboColors();
-    m.firstTimeMs = m.objects.front().time;
-    m.lastTimeMs = m.lastObjectEndTime();
-    return true;
+    if (!m.objects.empty()) {
+        m.firstTimeMs = m.objects.front().time;
+        m.lastTimeMs = m.lastObjectEndTime();
+    }
 }
 
 } // namespace core

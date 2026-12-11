@@ -222,7 +222,7 @@ void testNoInput() {
     core::Beatmap m = loadTestMap();
     core::Gameplay g;
     core::GameplayOptions opt;
-    opt.noFail = true;
+    opt.mods.set(core::Mod::NoFail, true);
     g.load(m, opt);
     g.update(m.lastObjectEndTime() + 1000.0);
     const auto& s = g.score();
@@ -281,7 +281,7 @@ void testSliderBreak() {
     const auto& o = m.objects[4];
     core::Gameplay g;
     core::GameplayOptions opt;
-    opt.noFail = true;
+    opt.mods.set(core::Mod::NoFail, true);
     g.load(m, opt);
     g.handle({core::GameInput::Kind::PenDown, o.time, o.pos});
     g.handle({core::GameInput::Kind::PenUp, o.time + 50.0, o.pos});
@@ -307,7 +307,7 @@ void testSliderTailLeniency() {
     const auto& o = m.objects[3]; // linear slider
     core::Gameplay g;
     core::GameplayOptions opt;
-    opt.noFail = true;
+    opt.mods.set(core::Mod::NoFail, true);
     g.load(m, opt);
     g.update(o.time - 10.0);
     g.handle({core::GameInput::Kind::PenDown, o.time, o.pos});
@@ -359,6 +359,183 @@ void testHealth() {
     CHECK(g.score().health <= 1.0);
 }
 
+void testModSet() {
+    std::printf("mod set\n");
+    using core::Mod;
+    core::ModSet m;
+    CHECK_NEAR(m.scoreMultiplier(), 1.0, 1e-12);
+    m.set(Mod::Easy, true);
+    m.set(Mod::HardRock, true);
+    CHECK(!m.has(Mod::Easy) && m.has(Mod::HardRock));
+    m.set(Mod::DoubleTime, true);
+    m.set(Mod::HalfTime, true);
+    CHECK(!m.has(Mod::DoubleTime) && m.has(Mod::HalfTime));
+    m.set(Mod::NoFail, true);
+    m.set(Mod::SuddenDeath, true);
+    CHECK(!m.has(Mod::NoFail) && m.has(Mod::SuddenDeath));
+    m.set(Mod::Perfect, true);
+    CHECK(!m.has(Mod::SuddenDeath) && m.has(Mod::Perfect));
+    m.set(Mod::Relax, true);
+    m.set(Mod::Autoplay, true);
+    CHECK(!m.has(Mod::Relax) && m.has(Mod::Autoplay));
+    CHECK(m.acronyms() == "HT HR PF AT");
+    CHECK_NEAR(m.rate(), 0.75, 1e-12);
+
+    // OsuScoreMultiplierCalculatorV2 at default settings.
+    auto mult = [](std::initializer_list<Mod> mods) {
+        core::ModSet s;
+        for (Mod x : mods) s.set(x, true);
+        return s.scoreMultiplier();
+    };
+    CHECK_NEAR(mult({Mod::Easy}), 0.8, 1e-9);
+    CHECK_NEAR(mult({Mod::NoFail}), 0.5, 1e-9);
+    CHECK_NEAR(mult({Mod::HalfTime}), 0.55, 1e-9);
+    CHECK_NEAR(mult({Mod::HardRock}), 1.09, 1e-9);
+    CHECK_NEAR(mult({Mod::DoubleTime}), 1.23, 1e-9);
+    CHECK_NEAR(mult({Mod::Nightcore}), 1.23, 1e-9);
+    CHECK_NEAR(mult({Mod::Hidden}), 1.04, 1e-9);
+    CHECK_NEAR(mult({Mod::Relax}), 0.1, 1e-9);
+    CHECK_NEAR(mult({Mod::Hidden, Mod::HardRock, Mod::DoubleTime}), 1.04 * 1.09 * 1.23, 1e-9);
+    CHECK(core::ModSet::fromBits(m.bits()).bits() == m.bits());
+}
+
+void testApplyMods() {
+    std::printf("apply mods\n");
+    core::ModSet hr;
+    hr.set(core::Mod::HardRock, true);
+    core::Beatmap m = loadTestMap();
+    core::applyMods(m, hr);
+    CHECK_NEAR(m.circleSize, 5.2, 1e-5);
+    CHECK_NEAR(m.overallDifficulty, 10.0, 1e-6);
+    CHECK_NEAR(m.approachRate, 10.0, 1e-6);
+    CHECK_NEAR(m.hpDrainRate, 7.0, 1e-5);
+    CHECK_NEAR(m.objects[0].pos.y, 384.0 - 100.0, 1e-4);
+    CHECK_NEAR(m.objects[3].endPos().y, 384.0 - 200.0, 1e-3);
+    CHECK_NEAR(m.objects[5].pos.y, 192.0, 1e-4);
+
+    core::ModSet ez;
+    ez.set(core::Mod::Easy, true);
+    core::Beatmap e = loadTestMap();
+    core::applyMods(e, ez);
+    CHECK_NEAR(e.circleSize, 2.0, 1e-6);
+    CHECK_NEAR(e.approachRate, 4.5, 1e-6);
+    CHECK_NEAR(e.overallDifficulty, 4.0, 1e-6);
+    CHECK_NEAR(e.hpDrainRate, 2.5, 1e-6);
+    CHECK_NEAR(e.objects[0].pos.y, 100.0, 1e-4);
+
+    // Autoplay on HD HR: full combo, score scaled by the multiplier.
+    core::ModSet hdhr = hr;
+    hdhr.set(core::Mod::Hidden, true);
+    core::Gameplay g;
+    core::GameplayOptions opt;
+    opt.mods = hdhr;
+    g.load(m, opt);
+    runInputs(g, core::generateAutoplay(m), m.lastObjectEndTime() + 1000.0);
+    const auto& s = g.score();
+    CHECK(s.miss == 0);
+    CHECK(s.scoreWithoutMods == 1000000 + 10 * s.smallBonus + 50 * s.largeBonus);
+    CHECK(s.score == std::llround(static_cast<double>(s.scoreWithoutMods) * 1.04 * 1.09));
+}
+
+void testFailMods() {
+    std::printf("fail mods\n");
+    core::Beatmap m = loadTestMap();
+    // Sudden Death: the first miss fails.
+    {
+        core::Gameplay g;
+        core::GameplayOptions opt;
+        opt.mods.set(core::Mod::SuddenDeath, true);
+        g.load(m, opt);
+        g.update(1200.0);
+        CHECK(g.failed());
+        CHECK(g.score().miss == 1);
+        CHECK(g.score().rank() == core::Rank::F);
+    }
+    // Perfect: an Ok fails.
+    {
+        core::Gameplay g;
+        core::GameplayOptions opt;
+        opt.mods.set(core::Mod::Perfect, true);
+        g.load(m, opt);
+        g.handle({core::GameInput::Kind::PenDown, 1050.0, m.objects[0].pos});
+        CHECK(g.states()[0].result == core::Judgement::Ok);
+        CHECK(g.failed());
+        CHECK(opt.mods.restartOnFail());
+    }
+    // Perfect: a Great does not.
+    {
+        core::Gameplay g;
+        core::GameplayOptions opt;
+        opt.mods.set(core::Mod::Perfect, true);
+        g.load(m, opt);
+        g.handle({core::GameInput::Kind::PenDown, 1000.0, m.objects[0].pos});
+        CHECK(!g.failed());
+    }
+    // Easy: extra lives refill health before failing.
+    {
+        core::ModSet ez;
+        ez.set(core::Mod::Easy, true);
+        // 60 circles, never hit.
+        std::string text =
+            "osu file format v14\n[General]\nMode: 0\n[Difficulty]\nHPDrainRate:6\nCircleSize:4\n"
+            "OverallDifficulty:5\nApproachRate:5\nSliderMultiplier:1\nSliderTickRate:1\n"
+            "[TimingPoints]\n0,500,4,1,0,100,1,0\n[HitObjects]\n";
+        for (int i = 0; i < 60; ++i) text += std::to_string(100 + (i % 3) * 100) + ",100," + std::to_string(1000 + i * 500) + ",1,0\n";
+        core::Beatmap e;
+        CHECK(core::parseBeatmap(text, e));
+        core::applyMods(e, ez);
+        core::Gameplay g;
+        core::GameplayOptions opt;
+        opt.mods = ez;
+        g.load(e, opt);
+        CHECK(g.livesLeft() == 2);
+        g.update(e.lastObjectEndTime() + 1000.0);
+        CHECK(g.score().livesUsed == 2);
+        CHECK(g.failed());
+    }
+}
+
+void testRelax() {
+    std::printf("relax\n");
+    core::Beatmap m = loadTestMap();
+    core::Gameplay g;
+    core::GameplayOptions opt;
+    opt.mods.set(core::Mod::Relax, true);
+    opt.mods.set(core::Mod::NoFail, true);
+    g.load(m, opt);
+    core::Vec2 p = m.objects[0].pos;
+    // Touching the circle early does not click it.
+    g.handle({core::GameInput::Kind::PenDown, 900.0, p});
+    CHECK(g.states()[0].result == core::Judgement::None);
+    // From 12 ms before, the touch clicks it by itself.
+    g.update(990.0);
+    CHECK(g.states()[0].result == core::Judgement::Great);
+    // Sliding onto the next circle hits it without lifting.
+    g.handle({core::GameInput::Kind::PenMove, 1495.0, m.objects[1].pos});
+    g.update(1500.0);
+    CHECK(g.states()[1].result == core::Judgement::Great);
+}
+
+void testHidden() {
+    std::printf("hidden\n");
+    core::HitObject o;
+    o.time = 1000.0;
+    o.endTime = 1000.0;
+    auto f = core::hiddenFadeFor(o, 600.0, false);
+    CHECK_NEAR(f.fadeInDuration, 240.0, 1e-9);
+    CHECK_NEAR(f.fadeOutStart, 640.0, 1e-9);
+    CHECK_NEAR(f.fadeOutDuration, 180.0, 1e-9);
+    CHECK_NEAR(core::hiddenAlpha(f, 400.0, 520.0), 0.5, 1e-6);
+    CHECK_NEAR(core::hiddenAlpha(f, 400.0, 700.0), 2.0 / 3.0, 1e-6);
+    CHECK_NEAR(core::hiddenAlpha(f, 400.0, 830.0), 0.0, 1e-6);
+    core::HitObject sl = o;
+    sl.endTime = 2000.0;
+    auto fs = core::hiddenFadeFor(sl, 600.0, true);
+    CHECK_NEAR(fs.fadeInDuration, 400.0, 1e-9);
+    CHECK_NEAR(fs.fadeOutStart, 800.0, 1e-9);
+    CHECK_NEAR(fs.fadeOutDuration, 1200.0, 1e-9);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -379,6 +556,11 @@ int main(int argc, char** argv) {
     testNoteLock();
     testSpinHistory();
     testHealth();
+    testModSet();
+    testApplyMods();
+    testFailMods();
+    testRelax();
+    testHidden();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

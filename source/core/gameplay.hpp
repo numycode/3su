@@ -20,6 +20,7 @@
 
 #include "beatmap.hpp"
 #include "difficulty.hpp"
+#include "mods.hpp"
 #include "score.hpp"
 
 namespace core {
@@ -77,7 +78,9 @@ struct HitEvent {
 };
 
 struct GameplayOptions {
-    bool noFail = false;
+    // Difficulty mods (EZ/HR) must already be applied to the beatmap with
+    // applyMods(); these are used for fail rules, Relax and the score multiplier.
+    ModSet mods;
 };
 
 class Gameplay {
@@ -103,6 +106,8 @@ public:
     const std::vector<JudgementResult>& results() const { return results_; }
     double drainRate() const { return health_.drainRate(); }
 
+    const ModSet& mods() const { return mods_; }
+    int livesLeft() const { return livesLeft_; }
     bool penDown() const { return penDown_; }
     Vec2 penPos() const { return penPos_; }
     size_t firstActive() const { return firstActive_; }
@@ -121,13 +126,16 @@ private:
     void applyResult(size_t index, JudgedKind kind, HitResult type, double t, double offset, Vec2 pos);
     void finishObject(size_t index, double t);
     void judgeSliderNested(size_t index, size_t nestedIndex, bool hit, double t);
+    void triggerFailure();
+    void relaxStep(double t);
 
     const Beatmap* map_ = nullptr;
     DifficultyAttributes diff_;
     ScoreProcessor score_;
     HealthProcessor health_;
     ScoreState state_;
-    bool noFail_ = false;
+    ModSet mods_;
+    int livesLeft_ = 0;
     std::vector<ObjectState> states_;
     std::vector<HitEvent> hitEvents_;
     std::vector<JudgementResult> results_;
