@@ -27,6 +27,7 @@ struct SongEntry {
     core::Beatmap meta;    // metadata-only parse
 
     std::string audioPath() const { return folder + "/" + meta.audioFilename; }
+    std::string backgroundPath() const { return meta.backgroundFile.empty() ? std::string() : folder + "/" + meta.backgroundFile; }
     std::string displayTitle() const;
     std::string displayArtist() const;
 };

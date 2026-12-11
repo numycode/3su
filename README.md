@@ -31,6 +31,8 @@ Early. Today it has:
   sets, per-object and per-slider-edge banks, volumes and file names, as lazer reads
   them), then any sounds you put in `sdmc:/3ds/3su/skin/`, then 3su's own built-in
   sounds, which are synthesized when the game starts (no third-party audio is bundled).
+- Beatmap background images (JPEG or PNG) behind song select, gameplay and results,
+  decoded on a worker thread and cross-faded; dimmed during play and lighter in breaks.
 - Mods with lazer's rules and score multipliers: Easy (with two extra lives), No Fail,
   Half Time, Hard Rock (with the vertical flip), Sudden Death, Perfect, Double Time,
   Nightcore, Hidden, Relax and Autoplay, picked in a mod select overlay. DT and HT
@@ -129,8 +131,10 @@ CI runs both builds on every push (`.github/workflows/build.yml`).
 
 ```
 source/
-  core/       portable: .osu parser, slider curves, difficulty, gameplay rules, scoring
-  platform/   3DS: audio streaming and game clock, input sampler thread, SD storage, settings
+  core/       portable: .osu parser, slider curves, difficulty, gameplay rules, scoring,
+              hit sample rules, WAV parsing and default sounds, image scaling
+  platform/   3DS: audio streaming and game clock, sound effects, image decoding,
+              input sampler thread, SD storage, settings
   ui/         citro2d drawing helpers, theme, song select, gameplay, results
   main.cpp    screen loop
 tests/        host tests and a hand-written test map
@@ -143,7 +147,7 @@ resources/    third-party assets with their own licenses (none yet)
 1. Toolchain and clock: verify audio sync on an old 3DS.
 2. Circles: measure frame time on an old 3DS with dense maps.
 3. Full standard mode polish: slider render-to-texture for speed, kiai effects.
-4. Song select and loading: metadata cache, background images, sorting and search.
+4. Song select and loading: sorting and search.
 5. Calibration: tap-along offset wizard, touch alignment, per-map offset.
 6. Default skin.
 7. Local multiplayer over UDS: lobby, map MD5 check, synced start, live scoreboard, results.

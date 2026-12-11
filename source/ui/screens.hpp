@@ -113,6 +113,7 @@ private:
     float shownHealth_ = 1.0f;
     int lastCombo_ = 0;
     double comboPulse_ = -1e9;
+    float bgDim_ = 0.7f;
     size_t soundedResults_ = 0; // results already given their hit sounds
     int soundCombo_ = 0;
 };

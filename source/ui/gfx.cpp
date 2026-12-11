@@ -151,6 +151,14 @@ void arc(float x, float y, float radius, float thickness, float startAngle, floa
     }
 }
 
+void image(const C2D_Image& img, float x, float y, float alpha, float dim, float scale) {
+    if (alpha <= 0.0f || dim >= 1.0f) return;
+    C2D_ImageTint tint;
+    C2D_PlainImageTint(&tint, C2D_Color32f(0, 0, 0, std::clamp(alpha, 0.0f, 1.0f)), std::clamp(dim, 0.0f, 1.0f));
+    C2D_DrawImageAt(img, x, y, kDepth, &tint, scale, scale);
+    g_vertices += 6;
+}
+
 size_t vertexBudgetLeft() { return kMaxObjects * 6 > g_vertices ? kMaxObjects * 6 - g_vertices : 0; }
 const FrameStats& lastFrameStats() { return g_stats; }
 

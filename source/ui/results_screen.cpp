@@ -4,6 +4,7 @@
 
 #include "gfx.hpp"
 #include "mod_select.hpp"
+#include "background.hpp"
 #include "screens.hpp"
 
 namespace ui {
@@ -45,6 +46,7 @@ void ResultsScreen::draw(AppContext& ctx) {
 
     beginTop(theme::background);
     rectGradientV(0, 0, kTopWidth, kScreenHeight, theme::backgroundTop, theme::background);
+    backgrounds().drawTop(0.65f);
     if (song) {
         text(ellipsize(song->displayTitle(), 0.6f, 376.0f), 12, 8, 0.6f, theme::text);
         text(ellipsize(song->displayArtist() + "  [" + song->meta.version + "]", 0.45f, 376.0f), 12, 30, 0.45f,
@@ -78,6 +80,7 @@ void ResultsScreen::draw(AppContext& ctx) {
 
     // ---- Bottom screen ----
     beginBottom(theme::background);
+    backgrounds().drawBottom(0.85f);
     const struct {
         const char* name;
         int count;

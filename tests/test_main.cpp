@@ -8,12 +8,14 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "beatmap.hpp"
 #include "curve.hpp"
 #include "difficulty.hpp"
 #include "gameplay.hpp"
 #include "hitsounds.hpp"
+#include "image.hpp"
 #include "pcm.hpp"
 #include "storage.hpp"
 #include "zip.hpp"
@@ -865,6 +867,55 @@ void testDefaultSounds() {
     CHECK(!core::synthesizeDefault("normal-nonsense", p));
 }
 
+void testImage() {
+    std::printf("image\n");
+    // 8x4 source: left half red, right half blue. Cover into 2x2 crops the sides.
+    std::vector<uint8_t> src(8 * 4 * 3, 0);
+    for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 8; ++x) {
+            uint8_t* p = &src[static_cast<size_t>(y * 8 + x) * 3];
+            if (x < 4) p[0] = 200; else p[2] = 100;
+        }
+    core::RgbImage a = core::scaleCover(src.data(), 8, 4, 2, 2);
+    CHECK(a.width == 2 && a.height == 2 && a.rgb.size() == 12);
+    CHECK(a.rgb[0] == 200 && a.rgb[2] == 0);  // top-left from the red half
+    CHECK(a.rgb[3] == 0 && a.rgb[5] == 100);  // top-right from the blue half
+    // Shrinking averages: 2x2 of grey 0 and 100 into 1x1 gives 50.
+    std::vector<uint8_t> g = {0, 0, 0, 100, 100, 100, 0, 0, 0, 100, 100, 100};
+    core::RgbImage b = core::scaleCover(g.data(), 2, 2, 1, 1);
+    CHECK(b.rgb.size() == 3 && b.rgb[0] == 50);
+    // Enlarging a flat image keeps the colour.
+    std::vector<uint8_t> flat(3 * 3 * 3, 77);
+    core::RgbImage c = core::scaleCover(flat.data(), 3, 3, 10, 6);
+    bool allFlat = true;
+    for (uint8_t v : c.rgb) allFlat = allFlat && v == 77;
+    CHECK(c.width == 10 && c.height == 6 && allFlat);
+    CHECK(core::scaleCover(nullptr, 1, 1, 1, 1).rgb.empty());
+
+    CHECK(core::decodeScaleDenominator(1920, 1080, 400, 240) == 4);
+    CHECK(core::decodeScaleDenominator(1366, 768, 400, 240) == 2);
+    CHECK(core::decodeScaleDenominator(400, 240, 400, 240) == 1);
+    CHECK(core::decodeScaleDenominator(8000, 8000, 400, 240) == 8);
+
+    CHECK(core::tiledIndex(0, 0, 512) == 0);
+    CHECK(core::tiledIndex(1, 0, 512) == 1);
+    CHECK(core::tiledIndex(0, 1, 512) == 2);
+    CHECK(core::tiledIndex(1, 1, 512) == 3);
+    CHECK(core::tiledIndex(2, 0, 512) == 4);
+    CHECK(core::tiledIndex(7, 7, 512) == 63);
+    CHECK(core::tiledIndex(8, 0, 512) == 64);
+    CHECK(core::tiledIndex(0, 8, 512) == 64 * 64);
+    std::vector<uint16_t> tex(16 * 8, 0xFFFF);
+    core::RgbImage px;
+    px.width = 9;
+    px.height = 1;
+    px.rgb.assign(27, 0);
+    px.rgb[24] = 255; // pixel (8, 0) pure red
+    core::tileRgb565(px, 16, 8, tex.data());
+    CHECK(tex[core::tiledIndex(8, 0, 16)] == 0xF800);
+    CHECK(tex[0] == 0 && tex[core::tiledIndex(15, 7, 16)] == 0);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -899,6 +950,7 @@ int main(int argc, char** argv) {
     testHitSounds();
     testWav();
     testDefaultSounds();
+    testImage();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

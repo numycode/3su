@@ -12,6 +12,7 @@ add_library(3su_core STATIC
     source/core/difficulty.cpp
     source/core/gameplay.cpp
     source/core/hitsounds.cpp
+    source/core/image.cpp
     source/core/mods.cpp
     source/core/pcm.cpp
     source/core/score.cpp

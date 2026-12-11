@@ -4,6 +4,7 @@
 
 #include "gfx.hpp"
 #include "mod_select.hpp"
+#include "background.hpp"
 #include "screens.hpp"
 #include "sfx.hpp"
 
@@ -55,6 +56,7 @@ void SongSelectScreen::enter(AppContext& ctx) {
         }
     }
     scroll_ = -1e9f; // snap to the selection on the next draw
+    if (!songs.empty()) backgrounds().show(songs[static_cast<size_t>(ctx.selected)].backgroundPath());
     if (ctx.music.isOpen()) ctx.music.setVolume(ctx.settings.musicVolume * 0.7f);
     selectTick_ = svcGetSystemTick();
     previewPending_ = true;
@@ -67,6 +69,7 @@ void SongSelectScreen::select(AppContext& ctx, int index) {
     if (index == ctx.selected) return;
     platform::Sfx::get().play("menu-hover");
     ctx.selected = index;
+    backgrounds().show(ctx.library.songs[static_cast<size_t>(index)].backgroundPath());
     selectTick_ = svcGetSystemTick();
     previewPending_ = true;
 }
@@ -171,6 +174,7 @@ void SongSelectScreen::draw(AppContext& ctx) {
     // ---- Top screen: carousel ----
     beginTop(theme::background);
     rectGradientV(0, 0, kTopWidth, kScreenHeight, theme::backgroundTop, theme::background);
+    backgrounds().drawTop(0.45f);
 
     if (songs.empty()) {
         textCentered("No beatmaps found", 200, 90, 0.8f, theme::text);
@@ -260,6 +264,7 @@ void SongSelectScreen::draw(AppContext& ctx) {
 
     // ---- Bottom screen: details and actions ----
     beginBottom(theme::background);
+    backgrounds().drawBottom(0.8f);
     if (!songs.empty()) {
         const auto& s = songs[static_cast<size_t>(ctx.selected)];
         const auto& m = s.meta;

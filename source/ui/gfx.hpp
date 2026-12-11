@@ -74,6 +74,8 @@ void ring(float x, float y, float radius, float thickness, Rgba c, int segments 
 void arc(float x, float y, float radius, float thickness, float startAngle, float sweep, Rgba c, int segments = 32);
 void line(float x0, float y0, float x1, float y1, float thickness, Rgba c);
 void triangle(float x0, float y0, float x1, float y1, float x2, float y2, Rgba c);
+// A texture image at (x, y), darkened towards black by `dim` (0..1).
+void image(const C2D_Image& img, float x, float y, float alpha = 1.0f, float dim = 0.0f, float scale = 1.0f);
 
 // Text (system font). `align`: 0 left, 1 centre, 2 right. y is the top edge.
 enum class Align { Left, Center, Right };

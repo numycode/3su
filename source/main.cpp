@@ -7,6 +7,7 @@
 #include <string>
 
 #include "audio.hpp"
+#include "background.hpp"
 #include "gfx.hpp"
 #include "screens.hpp"
 #include "sfx.hpp"
@@ -45,6 +46,7 @@ void importWithProgress(ui::AppContext& ctx) {
         if (now - lastDraw < drawEvery && p.file != 0 && p.file != p.files) return true;
         lastDraw = now;
         ui::beginFrame();
+        ui::backgrounds().prepare();
         ui::beginTop(ui::theme::background);
         ui::text("3su", 10, 3, 0.62f, ui::theme::accent);
         ui::textCentered("Importing beatmaps", 200, 80, 0.8f, ui::theme::text);

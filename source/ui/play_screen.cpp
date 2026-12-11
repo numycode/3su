@@ -4,6 +4,7 @@
 
 #include "curve.hpp"
 #include "gfx.hpp"
+#include "background.hpp"
 #include "screens.hpp"
 #include "sfx.hpp"
 
@@ -126,6 +127,8 @@ bool PlayScreen::load(AppContext& ctx, const platform::SongEntry& song, std::str
     autoplay_ = mods_.has(core::Mod::Autoplay);
     platform::Sfx::get().setVolume(ctx.settings.effectVolume);
     platform::Sfx::get().setBeatmapFolder(song.folder);
+    backgrounds().show(song.backgroundPath());
+    bgDim_ = 0.45f; // eases from the song select dim
     restart(ctx);
     return true;
 }
@@ -368,9 +371,15 @@ ScreenId PlayScreen::update(AppContext& ctx, const FrameInput& in) {
 }
 
 void PlayScreen::draw(AppContext& ctx) {
+    // Background dimmed like lazer's default (70%), lighter during breaks.
+    bool inBreak = false;
+    for (const auto& b : map_.breaks) inBreak = inBreak || (now_ >= b.start && now_ < b.end);
+    float target = inBreak ? 0.4f : 0.7f;
+    bgDim_ += (target - bgDim_) * 0.08f;
     beginTop(theme::background);
     drawHud(ctx);
     beginBottom(theme::background);
+    backgrounds().drawBottom(std::min(0.9f, bgDim_ + 0.15f)); // the playfield needs more contrast
     drawPlayfield(ctx);
     if (state_ == State::Paused) drawPauseMenu();
 }
@@ -385,7 +394,7 @@ void PlayScreen::drawPlayfield(AppContext&) {
 
     // Playfield frame.
     rect(kOffsetX - 2, kOffsetY - 2, core::kPlayfieldWidth * kScale + 4, core::kPlayfieldHeight * kScale + 4,
-         Rgba::hex(0x191a22));
+         Rgba::hex(0x191a22, backgrounds().hasImage() ? 0.5f : 1.0f));
 
     while (drawStart_ < objs.size() && states[drawStart_].finished &&
            states[drawStart_].judgedAt + 400.0 < t)
@@ -514,6 +523,7 @@ void PlayScreen::drawPlayfield(AppContext&) {
 
 void PlayScreen::drawHud(AppContext& ctx) {
     rectGradientV(0, 0, kTopWidth, kScreenHeight, theme::backgroundTop, theme::background);
+    backgrounds().drawTop(bgDim_);
     const core::ScoreState& s = game_.score();
 
     // Health bar (hidden with No Fail unless the setting keeps it, like lazer).
