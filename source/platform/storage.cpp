@@ -17,6 +17,7 @@ const char* const kDataDir = "sdmc:/3ds/3su";
 const char* const kSongsDir = "sdmc:/3ds/3su/songs";
 const char* const kSettingsPath = "sdmc:/3ds/3su/settings.ini";
 const char* const kImportedDir = "sdmc:/3ds/3su/imported";
+const char* const kCachePath = "sdmc:/3ds/3su/library.cache";
 
 bool readTextFile(const std::string& path, std::string& out) {
     FILE* f = std::fopen(path.c_str(), "rb");
@@ -81,16 +82,86 @@ std::string SongEntry::displayArtist() const {
     return meta.artistUnicode.empty() ? meta.artist : meta.artistUnicode;
 }
 
-ScanResult scanSongs() {
+namespace {
+
+constexpr const char* kCacheHeader = "3su-library-cache 1";
+
+// Tabs and newlines would break the line format; metadata never needs them.
+std::string cacheField(const std::string& s) {
+    std::string r = s;
+    for (char& c : r)
+        if (c == '\t' || c == '\n' || c == '\r') c = ' ';
+    return r;
+}
+
+void splitTabs(const std::string& line, std::vector<std::string>& out) {
+    out.clear();
+    size_t start = 0;
+    while (true) {
+        size_t tab = line.find('\t', start);
+        out.push_back(line.substr(start, tab == std::string::npos ? std::string::npos : tab - start));
+        if (tab == std::string::npos) break;
+        start = tab + 1;
+    }
+}
+
+} // namespace
+
+std::string serializeCacheEntry(const std::string& path, long long size, long long mtime, const core::Beatmap& m) {
+    char nums[512];
+    std::snprintf(nums, sizeof(nums), "%lld\t%lld\t%d\t%d\t%d\t%.9g\t%.9g\t%.9g\t%.9g\t%d\t%d\t%d\t%.17g\t%.17g\t%.17g\t%.17g\t%.17g",
+                  size, mtime, m.formatVersion, m.mode, m.previewTime, static_cast<double>(m.circleSize),
+                  static_cast<double>(m.overallDifficulty), static_cast<double>(m.approachRate),
+                  static_cast<double>(m.hpDrainRate), m.circleCount, m.sliderCount, m.spinnerCount, m.firstTimeMs,
+                  m.lastTimeMs, m.bpmMin, m.bpmMax, m.bpmMain);
+    std::string out = cacheField(path) + "\t" + nums;
+    for (const std::string* f : {&m.title, &m.titleUnicode, &m.artist, &m.artistUnicode, &m.creator, &m.version,
+                                 &m.source, &m.audioFilename, &m.backgroundFile})
+        out += "\t" + cacheField(*f);
+    return out;
+}
+
+bool parseCacheEntry(const std::string& line, std::string& path, long long& size, long long& mtime, core::Beatmap& m) {
+    std::vector<std::string> f;
+    splitTabs(line, f);
+    if (f.size() != 1 + 17 + 9) return false;
+    path = f[0];
+    size = std::atoll(f[1].c_str());
+    mtime = std::atoll(f[2].c_str());
+    m = core::Beatmap{};
+    m.formatVersion = std::atoi(f[3].c_str());
+    m.mode = std::atoi(f[4].c_str());
+    m.previewTime = std::atoi(f[5].c_str());
+    m.circleSize = static_cast<float>(std::atof(f[6].c_str()));
+    m.overallDifficulty = static_cast<float>(std::atof(f[7].c_str()));
+    m.approachRate = static_cast<float>(std::atof(f[8].c_str()));
+    m.hpDrainRate = static_cast<float>(std::atof(f[9].c_str()));
+    m.circleCount = std::atoi(f[10].c_str());
+    m.sliderCount = std::atoi(f[11].c_str());
+    m.spinnerCount = std::atoi(f[12].c_str());
+    m.firstTimeMs = std::atof(f[13].c_str());
+    m.lastTimeMs = std::atof(f[14].c_str());
+    m.bpmMin = std::atof(f[15].c_str());
+    m.bpmMax = std::atof(f[16].c_str());
+    m.bpmMain = std::atof(f[17].c_str());
+    std::string* fields[] = {&m.title, &m.titleUnicode, &m.artist, &m.artistUnicode, &m.creator, &m.version,
+                             &m.source, &m.audioFilename, &m.backgroundFile};
+    for (size_t i = 0; i < 9; ++i) *fields[i] = f[18 + i];
+    return true;
+}
+
+ScanResult scanSongs() { return scanSongsIn(kSongsDir, kCachePath); }
+
+ScanResult scanSongsIn(const std::string& songsDir, const std::string& cachePath) {
     ScanResult result;
-    DIR* root = opendir(kSongsDir);
+    DIR* root = opendir(songsDir.c_str());
     if (!root) return result;
 
     std::vector<std::string> folders;
     while (struct dirent* e = readdir(root)) {
         std::string name = e->d_name;
         if (name == "." || name == "..") continue;
-        std::string full = std::string(kSongsDir) + "/" + name;
+        std::string full = songsDir + "/" + name;
         if (endsWithNoCase(name, ".osz")) {
             ++result.archives;
             continue;
@@ -100,7 +171,31 @@ ScanResult scanSongs() {
     }
     closedir(root);
 
+    // Load the cache: path -> (size, mtime, metadata).
+    struct Cached {
+        long long size, mtime;
+        core::Beatmap meta;
+    };
+    std::vector<std::pair<std::string, Cached>> cache;
     std::string text;
+    if (!cachePath.empty() && readTextFile(cachePath, text) && text.compare(0, std::strlen(kCacheHeader), kCacheHeader) == 0) {
+        size_t pos = text.find('\n');
+        while (pos != std::string::npos && pos + 1 < text.size()) {
+            size_t nl = text.find('\n', pos + 1);
+            std::string line = text.substr(pos + 1, nl == std::string::npos ? std::string::npos : nl - pos - 1);
+            pos = nl;
+            Cached c;
+            std::string path;
+            if (parseCacheEntry(line, path, c.size, c.mtime, c.meta)) cache.emplace_back(std::move(path), std::move(c));
+        }
+        std::sort(cache.begin(), cache.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    }
+    text.clear();
+    text.shrink_to_fit();
+
+    std::string newCache = std::string(kCacheHeader) + "\n";
+    bool cacheChanged = false;
+    size_t cacheHits = 0;
     core::ParseOptions opt;
     opt.metadataOnly = true;
     for (const std::string& folder : folders) {
@@ -112,7 +207,25 @@ ScanResult scanSongs() {
             SongEntry entry;
             entry.folder = folder;
             entry.osuPath = folder + "/" + name;
-            if (!readTextFile(entry.osuPath, text) || !core::parseBeatmap(text, entry.meta, nullptr, opt)) {
+            struct stat st;
+            if (stat(entry.osuPath.c_str(), &st) != 0) continue;
+            long long size = static_cast<long long>(st.st_size), mtime = static_cast<long long>(st.st_mtime);
+
+            auto it = std::lower_bound(cache.begin(), cache.end(), entry.osuPath,
+                                       [](const auto& c, const std::string& p) { return c.first < p; });
+            if (it != cache.end() && it->first == entry.osuPath && it->second.size == size && it->second.mtime == mtime) {
+                entry.meta = std::move(it->second.meta);
+                ++cacheHits;
+            } else {
+                cacheChanged = true;
+                if (!readTextFile(entry.osuPath, text) || !core::parseBeatmap(text, entry.meta, nullptr, opt)) {
+                    // Remember unusable files (other modes, broken) so they are not re-read every launch.
+                    entry.meta = core::Beatmap{};
+                    entry.meta.mode = -1;
+                }
+            }
+            newCache += serializeCacheEntry(entry.osuPath, size, mtime, entry.meta) + "\n";
+            if (entry.meta.mode != 0) {
                 ++result.skipped;
                 continue;
             }
@@ -120,6 +233,8 @@ ScanResult scanSongs() {
         }
         closedir(d);
     }
+    // Rewrite when something was added, changed or removed.
+    if (!cachePath.empty() && (cacheChanged || cacheHits != cache.size())) writeTextFile(cachePath, newCache);
 
     std::sort(result.songs.begin(), result.songs.end(), [](const SongEntry& a, const SongEntry& b) {
         std::string ka = lowerCopy(a.meta.artist + " - " + a.meta.title);
@@ -248,6 +363,7 @@ void Settings::parse(const std::string& text) {
         else if (key == "judgement_counts") showJudgementCounts = value == "1";
         else if (key == "health_with_no_fail") showHealthWhenNoFail = value == "1";
         else if (key == "buttons_click") buttonsClick = value == "1";
+        else if (key == "perf_overlay") perfOverlay = value == "1";
         else if (key == "mods") mods = static_cast<uint32_t>(std::strtoul(value.c_str(), nullptr, 10));
         else if (key == "last_song") lastSong = value;
     }
@@ -268,6 +384,7 @@ std::string Settings::serialize() const {
     out += std::string("judgement_counts=") + (showJudgementCounts ? "1" : "0") + "\n";
     out += std::string("health_with_no_fail=") + (showHealthWhenNoFail ? "1" : "0") + "\n";
     out += std::string("buttons_click=") + (buttonsClick ? "1" : "0") + "\n";
+    out += std::string("perf_overlay=") + (perfOverlay ? "1" : "0") + "\n";
     out += "last_song=" + lastSong + "\n";
     return out;
 }

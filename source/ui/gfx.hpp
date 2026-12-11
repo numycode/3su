@@ -42,6 +42,14 @@ inline constexpr Rgba meh = Rgba::hex(0xffcc22);
 inline constexpr Rgba miss = Rgba::hex(0xed3a4a);
 } // namespace theme
 
+// Timing of the previous frame (citro3d) and how many vertices it drew.
+struct FrameStats {
+    float cpuMs = 0.0f, gpuMs = 0.0f;
+    int vertices = 0;
+};
+const FrameStats& lastFrameStats();
+size_t vertexBudgetLeft(); // vertices left in this frame's citro2d buffer
+
 // Frame lifecycle.
 void init();
 void exit();
@@ -49,6 +57,7 @@ void beginFrame();
 void endFrame();
 void beginTop(Rgba clear);
 void beginBottom(Rgba clear);
+void selectTop(); // draw on the top screen again without clearing it
 
 // Shapes.
 void rect(float x, float y, float w, float h, Rgba c);

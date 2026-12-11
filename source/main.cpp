@@ -63,6 +63,17 @@ void importWithProgress(ui::AppContext& ctx) {
     else if (r.imported > 0) ctx.message.clear();
 }
 
+void drawPerfOverlay(const ui::AppContext& ctx) {
+    const ui::FrameStats& st = ui::lastFrameStats();
+    char buf[128];
+    std::snprintf(buf, sizeof(buf), "CPU %.1f ms  GPU %.1f ms  verts %d  underruns %d  drift %+.1f ms",
+                  static_cast<double>(st.cpuMs), static_cast<double>(st.gpuMs), st.vertices, ctx.music.underruns(),
+                  ctx.clockDriftMs);
+    ui::selectTop();
+    ui::rect(0, 228, ui::kTopWidth, 12, ui::Rgba(0, 0, 0, 0.75f));
+    ui::text(buf, 4, 228, 0.36f, st.cpuMs > 16.0f || st.gpuMs > 16.0f ? ui::theme::miss : ui::theme::ok);
+}
+
 } // namespace
 
 int main(int, char**) {
@@ -127,6 +138,7 @@ int main(int, char**) {
         case ui::ScreenId::Settings: settings.draw(ctx); break;
         case ui::ScreenId::Quit: break;
         }
+        if (ctx.settings.perfOverlay) drawPerfOverlay(ctx);
         ui::endFrame();
     }
 

@@ -28,6 +28,7 @@ enum ItemId {
     kJudgementCounts,
     kHealthNoFail,
     kButtonsClick,
+    kPerfOverlay,
     kBack,
     kItemCount
 };
@@ -44,15 +45,18 @@ const Item kItems[kItemCount] = {
     {"Gameplay", "Health bar with No Fail", "Keep showing the health bar when you cannot fail.", Kind::Toggle},
     {"Input", "Buttons click", "Face buttons, D-pad, L and R click at the stylus position while you touch the screen.",
      Kind::Toggle},
+    {"Debug", "Performance overlay",
+     "Show CPU and GPU frame times, drawing load, audio underruns and clock drift. Useful when testing on an Old 3DS.",
+     Kind::Toggle},
     {"", "Back", "Save and return to song select.", Kind::Action},
 };
 
-constexpr float kRowH = 26.0f, kListTop = 8.0f;
+constexpr float kRowH = 23.0f, kListTop = 4.0f;
 
 float rowY(int i) {
     // Extra gap before each new section.
     float y = kListTop;
-    for (int k = 1; k <= i; ++k) y += kRowH + (std::string(kItems[k].section) != kItems[k - 1].section ? 6.0f : 0.0f);
+    for (int k = 1; k <= i; ++k) y += kRowH + (std::string(kItems[k].section) != kItems[k - 1].section ? 4.0f : 0.0f);
     return y;
 }
 
@@ -62,6 +66,7 @@ bool toggleValue(const platform::Settings& s, int id) {
     case kJudgementCounts: return s.showJudgementCounts;
     case kHealthNoFail: return s.showHealthWhenNoFail;
     case kButtonsClick: return s.buttonsClick;
+    case kPerfOverlay: return s.perfOverlay;
     default: return false;
     }
 }
@@ -72,6 +77,7 @@ void flip(platform::Settings& s, int id) {
     case kJudgementCounts: s.showJudgementCounts = !s.showJudgementCounts; break;
     case kHealthNoFail: s.showHealthWhenNoFail = !s.showHealthWhenNoFail; break;
     case kButtonsClick: s.buttonsClick = !s.buttonsClick; break;
+    case kPerfOverlay: s.perfOverlay = !s.perfOverlay; break;
     default: break;
     }
 }

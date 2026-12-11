@@ -67,6 +67,24 @@ Audio must be MP3 or Ogg Vorbis. Settings are stored in `sdmc:/3ds/3su/settings.
 | Playing | START | Pause (Continue, Retry, Quit) |
 | Results | X / B | Retry / Back |
 
+## Testing on hardware
+
+None of this has run on a console or an emulator yet. Turn on Settings → Debug →
+Performance overlay: it shows CPU and GPU time per frame (red above 16 ms), how many
+vertices the frame drew, audio underruns and the drift between the audio position and
+the game clock. Things to check, ideally on an Old 3DS:
+
+- Frame time on dense maps and long sliders (slider bodies are stamped circles; the
+  stamp count is capped and spread out so the citro2d vertex buffer cannot overflow).
+- Audio underruns with MP3 and Ogg, especially with DT/NC (the decoder has to run 1.5x
+  faster). If they happen, larger buffers or a decode thread on the system core are the
+  next things to try.
+- Clock drift should stay within a few ms; hits should feel on time with offset 0.
+- Touch accuracy at each playfield size, and button clicks while touching.
+- `.osz` import speed and the library cache (`sdmc:/3ds/3su/library.cache`): the second
+  launch should skip parsing unchanged maps.
+- Whether `stat` reports modification times on the SD card (the cache also keys on size).
+
 ## Building
 
 ### 3DS build

@@ -65,8 +65,14 @@ void drawSliderBody(const core::HitObject& o, float r, Rgba combo, float alpha, 
     const float total = o.pathLength.back() * std::clamp(snake, 0.0f, 1.0f);
     Rgba border = mix(theme::background, Rgba(1, 1, 1, 1), alpha * 0.95f);
     Rgba body = mix(theme::background, mix(theme::background, combo, 0.35f), alpha);
-    const float spacing = std::max(2.0f, r * 0.3f) / kScale; // in osu!px
-    int count = std::min(400, static_cast<int>(total / spacing) + 1);
+    // Stamps overlap enough to look smooth up to about half a radius apart, so
+    // long sliders get wider spacing instead of more stamps; and never spend
+    // more than a share of what is left in the frame's vertex buffer.
+    const int budget = static_cast<int>(std::min<size_t>(vertexBudgetLeft() / 4, 2 * 6 * 150)) / (2 * 6);
+    const int maxStamps = std::max(8, budget);
+    float spacing = std::max(2.0f, r * 0.3f) / kScale; // in osu!px
+    spacing = std::max(spacing, total / static_cast<float>(maxStamps));
+    int count = std::min(maxStamps, static_cast<int>(total / spacing) + 1);
     for (int pass = 0; pass < 2; ++pass) {
         float radius = pass == 0 ? r : r * 0.84f;
         Rgba c = pass == 0 ? border : body;
@@ -273,7 +279,11 @@ ScreenId PlayScreen::update(AppContext& ctx, const FrameInput& in) {
             }
             musicStarted_ = true;
         }
-        if (musicStarted_ && ctx.audioOk && ctx.music.playing()) clock_.sync(ctx.music.positionMs());
+        if (musicStarted_ && ctx.audioOk && ctx.music.playing()) {
+            double audioMs = ctx.music.positionMs();
+            ctx.clockDriftMs = audioMs - clock_.now();
+            clock_.sync(audioMs);
+        }
 
         now_ = gameTimeAt(svcGetSystemTick(), ctx);
         feedInputs(ctx);

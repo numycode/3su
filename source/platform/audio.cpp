@@ -353,6 +353,12 @@ void AudioStream::threadMain(void* arg) { static_cast<AudioStream*>(arg)->run();
 
 void AudioStream::run() {
     while (!quit_) {
+        // Every buffer finished before we refilled any: the DSP ran dry.
+        if (!eof_ && !paused_) {
+            bool anyQueued = false;
+            for (const auto& wb : waveBufs_) anyQueued |= wb.status == NDSP_WBUF_QUEUED || wb.status == NDSP_WBUF_PLAYING;
+            if (!anyQueued) underruns_ = underruns_ + 1; // only this thread writes it
+        }
         for (int i = 0; i < kBufferCount && !quit_ && !eof_; ++i) {
             if (waveBufs_[i].status != NDSP_WBUF_DONE) continue;
             if (!fill(i)) break;

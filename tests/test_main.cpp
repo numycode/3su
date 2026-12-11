@@ -693,6 +693,65 @@ void testBpm() {
     }
 }
 
+void testLibraryCache() {
+    std::printf("library cache\n");
+    core::Beatmap m;
+    core::ParseOptions opt;
+    opt.metadataOnly = true;
+    CHECK(core::parseBeatmap(readFile(g_dataDir + "/test_map.osu"), m, nullptr, opt));
+    m.title = "Tab\there";
+    std::string line = platform::serializeCacheEntry("a/b.osu", 948, 12345, m);
+    std::string path;
+    long long size = 0, mtime = 0;
+    core::Beatmap back;
+    CHECK(platform::parseCacheEntry(line, path, size, mtime, back));
+    CHECK(path == "a/b.osu" && size == 948 && mtime == 12345);
+    CHECK(back.title == "Tab here");
+    CHECK(back.artist == m.artist && back.version == m.version && back.audioFilename == m.audioFilename);
+    CHECK(back.circleCount == m.circleCount && back.sliderCount == m.sliderCount);
+    CHECK_NEAR(back.circleSize, m.circleSize, 1e-6);
+    CHECK_NEAR(back.bpmMain, m.bpmMain, 1e-9);
+    CHECK_NEAR(back.lastTimeMs, m.lastTimeMs, 1e-9);
+    CHECK(!platform::parseCacheEntry("garbage", path, size, mtime, back));
+
+    // Scan twice: the second scan reads the metadata from the cache.
+    char tmpl[] = "/tmp/3su_scan_test_XXXXXX";
+    char* dir = mkdtemp(tmpl);
+    CHECK(dir != nullptr);
+    if (!dir) return;
+    std::string songs = std::string(dir) + "/songs", cache = std::string(dir) + "/library.cache";
+    mkdir(songs.c_str(), 0755);
+    mkdir((songs + "/set").c_str(), 0755);
+    std::string osu = readFile(g_dataDir + "/test_map.osu");
+    auto write = [](const std::string& p, const std::string& d) {
+        std::FILE* f = std::fopen(p.c_str(), "wb");
+        if (!f) return;
+        std::fwrite(d.data(), 1, d.size(), f);
+        std::fclose(f);
+    };
+    write(songs + "/set/a.osu", osu);
+    write(songs + "/set/mania.osu", "osu file format v14\n[General]\nMode: 3\n[HitObjects]\n64,192,1000,1,0\n");
+    auto r1 = platform::scanSongsIn(songs, cache);
+    CHECK(r1.songs.size() == 1 && r1.skipped == 1);
+    std::string cached = readFile(cache);
+    CHECK(cached.find("a.osu") != std::string::npos);
+    // Change the cached title by hand: a cache hit must use it.
+    std::string edited = cached;
+    size_t at = edited.find("\t" + r1.songs[0].meta.title + "\t");
+    CHECK(at != std::string::npos);
+    if (at != std::string::npos) edited.replace(at + 1, r1.songs[0].meta.title.size(), "FromCache");
+    write(cache, edited);
+    auto r2 = platform::scanSongsIn(songs, cache);
+    CHECK(r2.songs.size() == 1 && r2.skipped == 1);
+    if (!r2.songs.empty()) CHECK(r2.songs[0].meta.title == "FromCache");
+    // A changed file (different size) is parsed again.
+    write(songs + "/set/a.osu", osu + "\n");
+    auto r3 = platform::scanSongsIn(songs, cache);
+    if (!r3.songs.empty()) CHECK(r3.songs[0].meta.title == r1.songs[0].meta.title);
+    std::string cmd = std::string("rm -rf '") + dir + "'";
+    CHECK(std::system(cmd.c_str()) == 0);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -723,6 +782,7 @@ int main(int argc, char** argv) {
     testSettings();
     testImport();
     testBpm();
+    testLibraryCache();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

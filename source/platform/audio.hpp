@@ -56,6 +56,8 @@ public:
     // DSP-frame steps (~5 ms); smooth it with GameClock.
     double positionMs() const;
     double lengthMs() const;
+    // Times the decoder fell behind and the DSP ran out of audio (perf overlay).
+    int underruns() const { return underruns_; }
 
 private:
     static void threadMain(void* arg);
@@ -76,6 +78,7 @@ private:
     int channel_ = 0;
     float volume_ = 1.0f;
     double rate_ = 1.0;
+    volatile int underruns_ = 0;
 
     static constexpr int kBufferCount = 6;
     static constexpr int kFramesPerBuffer = 2048;

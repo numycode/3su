@@ -46,6 +46,7 @@ struct AppContext {
     int selected = 0;           // index into library.songs
     PlayResult lastResult;
     std::string message;        // one-line error shown on song select
+    double clockDriftMs = 0.0;  // audio position minus game clock at the last sync (perf overlay)
 };
 
 class SongSelectScreen {

@@ -15,6 +15,7 @@ extern const char* const kDataDir;
 extern const char* const kSongsDir;
 extern const char* const kSettingsPath;
 extern const char* const kImportedDir; // archives go here after a successful import
+extern const char* const kCachePath;   // song metadata cache
 
 bool readTextFile(const std::string& path, std::string& out);
 bool writeTextFile(const std::string& path, const std::string& data);
@@ -36,7 +37,15 @@ struct ScanResult {
     int archives = 0;    // .osz files found (not extracted yet)
 };
 
+// Scans the songs folder. Metadata comes from a cache file keyed by path,
+// size and modification time, so only new or changed .osu files are read.
 ScanResult scanSongs();
+// Same with explicit paths (host tests). `cachePath` may be empty for no cache.
+ScanResult scanSongsIn(const std::string& songsDir, const std::string& cachePath);
+
+// Library cache lines (exposed for tests).
+std::string serializeCacheEntry(const std::string& path, long long size, long long mtime, const core::Beatmap& meta);
+bool parseCacheEntry(const std::string& line, std::string& path, long long& size, long long& mtime, core::Beatmap& meta);
 
 struct ImportProgress {
     int archive = 0, archives = 0; // 1-based index of the archive being extracted
@@ -71,6 +80,8 @@ struct Settings {
     bool showHealthWhenNoFail = true; // lazer: ShowHealthDisplayWhenCantFail
     // Input.
     bool buttonsClick = true;          // face buttons/D-pad/L/R click while the stylus touches
+    // Debug.
+    bool perfOverlay = false;          // frame times, vertex use, audio underruns
 
     void load();
     void save() const;
