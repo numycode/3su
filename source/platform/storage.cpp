@@ -9,11 +9,14 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "zip.hpp"
+
 namespace platform {
 
 const char* const kDataDir = "sdmc:/3ds/3su";
 const char* const kSongsDir = "sdmc:/3ds/3su/songs";
 const char* const kSettingsPath = "sdmc:/3ds/3su/settings.ini";
+const char* const kImportedDir = "sdmc:/3ds/3su/imported";
 
 bool readTextFile(const std::string& path, std::string& out) {
     FILE* f = std::fopen(path.c_str(), "rb");
@@ -92,6 +95,7 @@ ScanResult scanSongs() {
             ++result.archives;
             continue;
         }
+        if (endsWithNoCase(name, ".part")) continue; // unfinished import
         if (isDirectory(full)) folders.push_back(full);
     }
     closedir(root);
@@ -128,6 +132,84 @@ ScanResult scanSongs() {
         if (da != db) return da < db;
         return a.meta.version < b.meta.version;
     });
+    return result;
+}
+
+namespace {
+
+bool pathExists(const std::string& path) {
+    struct stat st;
+    return stat(path.c_str(), &st) == 0;
+}
+
+// "name", or "name (2)", "name (3)"... whichever is free under `dir`.
+std::string freeName(const std::string& dir, const std::string& name) {
+    std::string candidate = name;
+    for (int n = 2; pathExists(dir + "/" + candidate) || pathExists(dir + "/" + candidate + ".part"); ++n)
+        candidate = name + " (" + std::to_string(n) + ")";
+    return candidate;
+}
+
+} // namespace
+
+ImportResult importArchives(const std::function<bool(const ImportProgress&)>& progress) {
+    ImportResult result;
+    std::vector<std::string> archives;
+    if (DIR* root = opendir(kSongsDir)) {
+        while (struct dirent* e = readdir(root)) {
+            std::string name = e->d_name;
+            if (endsWithNoCase(name, ".osz") && !isDirectory(std::string(kSongsDir) + "/" + name)) archives.push_back(name);
+        }
+        closedir(root);
+    }
+    std::sort(archives.begin(), archives.end());
+    if (archives.empty()) return result;
+    mkdir(kImportedDir, 0777);
+
+    ImportProgress p;
+    p.archives = static_cast<int>(archives.size());
+    auto makeDir = [](const std::string& path) { return mkdir(path.c_str(), 0777) == 0 || isDirectory(path); };
+
+    for (size_t i = 0; i < archives.size(); ++i) {
+        const std::string& file = archives[i];
+        p.archive = static_cast<int>(i) + 1;
+        p.name = file;
+        p.file = p.files = 0;
+        if (progress && !progress(p)) break;
+
+        std::string stem = core::sanitizeFileName(file.substr(0, file.size() - 4));
+        if (stem.empty()) stem = "beatmap";
+        // Reuse a ".part" folder left by an interrupted import instead of piling up new ones.
+        std::string folder = pathExists(std::string(kSongsDir) + "/" + stem + ".part") ? stem : freeName(kSongsDir, stem);
+        std::string partDir = std::string(kSongsDir) + "/" + folder + ".part";
+        std::string zipPath = std::string(kSongsDir) + "/" + file;
+
+        core::ExtractOptions opt;
+        bool stopped = false;
+        opt.progress = [&](int done, int total) {
+            p.file = done;
+            p.files = total;
+            if (progress && !progress(p)) stopped = true;
+            return !stopped;
+        };
+        std::string error;
+        bool ok = core::extractArchive(zipPath, partDir, makeDir, opt, &error);
+        std::string finalDir = std::string(kSongsDir) + "/" + folder;
+        if (pathExists(finalDir)) finalDir = std::string(kSongsDir) + "/" + freeName(kSongsDir, folder);
+        if (ok && std::rename(partDir.c_str(), finalDir.c_str()) != 0) {
+            ok = false;
+            error = "cannot rename folder";
+        }
+        if (ok) {
+            std::string moved = std::string(kImportedDir) + "/" + freeName(kImportedDir, file);
+            std::rename(zipPath.c_str(), moved.c_str()); // if this fails the archive simply stays
+            ++result.imported;
+        } else {
+            ++result.failed;
+            result.lastError = file + ": " + error;
+        }
+        if (stopped) break;
+    }
     return result;
 }
 

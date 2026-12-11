@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -10,6 +11,10 @@
 #include "curve.hpp"
 #include "difficulty.hpp"
 #include "gameplay.hpp"
+#include "zip.hpp"
+
+#include <sys/stat.h>
+#include <cerrno>
 
 namespace {
 
@@ -536,6 +541,69 @@ void testHidden() {
     CHECK_NEAR(fs.fadeOutDuration, 1200.0, 1e-9);
 }
 
+void testSanitize() {
+    std::printf("archive paths\n");
+    CHECK(core::sanitizeArchivePath("a/b.osu") == "a/b.osu");
+    CHECK(core::sanitizeArchivePath("sb\\bg.png") == "sb/bg.png");
+    CHECK(core::sanitizeArchivePath("../x").empty());
+    CHECK(core::sanitizeArchivePath("a/../../x").empty());
+    CHECK(core::sanitizeArchivePath("/etc/passwd") == "etc/passwd");
+    CHECK(core::sanitizeArchivePath("C:/x").empty());
+    CHECK(core::sanitizeArchivePath("what?.osu") == "what_.osu");
+    CHECK(core::sanitizeArchivePath("bad\xff.png") == "bad_.png");
+    CHECK(core::sanitizeArchivePath("\xe3\x81\x82.osu") == "\xe3\x81\x82.osu");
+    CHECK(core::sanitizeFileName("Song. ") == "Song");
+    CHECK(core::sanitizeFileName("..").empty());
+}
+
+void testZip() {
+    std::printf("zip\n");
+    core::ZipReader zip;
+    std::string err;
+    CHECK(zip.open(g_dataDir + "/test_set.osz", &err));
+    CHECK(zip.entries().size() == 6);
+    std::string osu;
+    const core::ZipEntry* osuEntry = nullptr;
+    for (const auto& e : zip.entries())
+        if (e.name.size() > 4 && e.name.compare(e.name.size() - 4, 4, ".osu") == 0) osuEntry = &e;
+    CHECK(osuEntry != nullptr);
+    if (osuEntry) {
+        CHECK(zip.extractToMemory(*osuEntry, osu, &err));
+        CHECK(osu == readFile(g_dataDir + "/test_map.osu"));
+    }
+    zip.close();
+
+    // Full extraction into a temporary folder.
+    char tmpl[] = "/tmp/3su_zip_test_XXXXXX";
+    char* dir = mkdtemp(tmpl);
+    CHECK(dir != nullptr);
+    if (!dir) return;
+    std::string dest = std::string(dir) + "/set";
+    int progressCalls = 0;
+    core::ExtractOptions opt;
+    opt.progress = [&](int done, int total) {
+        ++progressCalls;
+        return done <= total;
+    };
+    auto makeDir = [](const std::string& p) { return mkdir(p.c_str(), 0755) == 0 || errno == EEXIST; };
+    CHECK(core::extractArchive(g_dataDir + "/test_set.osz", dest, makeDir, opt, &err));
+    CHECK(progressCalls == 4); // .osu, audio, sb/bg.txt, ../evil.txt (skipped); video skipped
+    CHECK(readFile(dest + "/Artist - Title (Mapper) [Normal].osu") == osu);
+    CHECK(readFile(dest + "/sb/bg.txt") == "hello storyboard");
+    CHECK(readFile(dest + "/audio.mp3").size() == 3 + 256 * 8);
+    std::FILE* evil = std::fopen((std::string(dir) + "/evil.txt").c_str(), "rb");
+    CHECK(evil == nullptr);
+    if (evil) std::fclose(evil);
+    std::FILE* video = std::fopen((dest + "/video.mp4").c_str(), "rb");
+    CHECK(video == nullptr);
+    if (video) std::fclose(video);
+
+    // A file that is not a zip.
+    CHECK(!zip.open(g_dataDir + "/test_map.osu", &err));
+    std::string cmd = std::string("rm -rf '") + dir + "'";
+    CHECK(std::system(cmd.c_str()) == 0);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -561,6 +629,8 @@ int main(int argc, char** argv) {
     testFailMods();
     testRelax();
     testHidden();
+    testSanitize();
+    testZip();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

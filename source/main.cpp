@@ -3,6 +3,7 @@
 
 #include <3ds.h>
 
+#include <cstdio>
 #include <string>
 
 #include "audio.hpp"
@@ -30,6 +31,38 @@ ui::FrameInput readFrameInput(bool& wasTouching) {
     return in;
 }
 
+// Import .osz archives from the songs folder, drawing progress. B stops
+// after the current file (the rest are picked up next launch).
+void importWithProgress(ui::AppContext& ctx) {
+    u64 lastDraw = 0;
+    const u64 drawEvery = SYSCLOCK_ARM11 / 30;
+    platform::ImportResult r = platform::importArchives([&](const platform::ImportProgress& p) {
+        if (!aptMainLoop()) return false;
+        hidScanInput();
+        if (hidKeysDown() & KEY_B) return false;
+        u64 now = svcGetSystemTick();
+        if (now - lastDraw < drawEvery && p.file != 0 && p.file != p.files) return true;
+        lastDraw = now;
+        ui::beginFrame();
+        ui::beginTop(ui::theme::background);
+        ui::text("3su", 10, 3, 0.62f, ui::theme::accent);
+        ui::textCentered("Importing beatmaps", 200, 80, 0.8f, ui::theme::text);
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "archive %d of %d", p.archive, p.archives);
+        ui::textCentered(buf, 200, 110, 0.5f, ui::theme::textDim);
+        ui::textCentered(ui::ellipsize(p.name, 0.45f, 360.0f), 200, 132, 0.45f, ui::theme::accentAlt);
+        float k = p.files > 0 ? static_cast<float>(p.file) / static_cast<float>(p.files) : 0.0f;
+        ui::roundRect(60, 156, 280, 8, 4, ui::theme::surfaceHigh);
+        if (k > 0.0f) ui::roundRect(60, 156, 280 * k, 8, 4, ui::theme::accent);
+        ui::beginBottom(ui::theme::background);
+        ui::textCentered("B: stop after this file", 160, 120, 0.45f, ui::theme::textDim);
+        ui::endFrame();
+        return true;
+    });
+    if (r.failed > 0) ctx.message = "Import failed: " + r.lastError;
+    else if (r.imported > 0) ctx.message.clear();
+}
+
 } // namespace
 
 int main(int, char**) {
@@ -45,6 +78,7 @@ int main(int, char**) {
     ctx.audioOk = platform::audioSystemInit();
     platform::ensureDirectories();
     ctx.settings.load();
+    importWithProgress(ctx);
     ctx.library = platform::scanSongs();
 
     static ui::SongSelectScreen songSelect;

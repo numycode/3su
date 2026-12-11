@@ -31,6 +31,7 @@ Early. Today it has:
   Half Time, Hard Rock (with the vertical flip), Sudden Death, Perfect, Double Time,
   Nightcore, Hidden, Relax and Autoplay, picked in a mod select overlay. DT and HT
   currently shift pitch like NC/DC: keeping the pitch needs time stretching, still to do.
+- `.osz` import on startup (streaming zip extraction with zlib, CRC checks, safe paths).
 - A global audio offset and intro skip.
 
 It builds, and the core passes its host tests. It has not been run on hardware or in an
@@ -40,8 +41,10 @@ emulator yet, so expect rough edges.
 
 1. Copy `3su.3dsx` to `sdmc:/3ds/`.
 2. Make sure `sdmc:/3ds/dspfirm.cdc` exists (dump it with DSP1). Without it there is no sound.
-3. Put beatmaps in `sdmc:/3ds/3su/songs/`, one folder per song, containing the `.osu`
-   files and the audio. A `.osz` file is a zip: extract it into a folder for now.
+3. Put `.osz` files in `sdmc:/3ds/3su/songs/`. 3su imports them when it starts: each one
+   is extracted into its own folder (videos are skipped), and the archive is then moved
+   to `sdmc:/3ds/3su/imported/`, which you can empty yourself. Already-extracted folders
+   with `.osu` files and audio work too.
 4. Launch 3su from the Homebrew Launcher.
 
 Audio must be MP3 or Ogg Vorbis. Settings are stored in `sdmc:/3ds/3su/settings.ini`.
@@ -111,7 +114,7 @@ resources/    third-party assets with their own licenses (none yet)
 1. Toolchain and clock: verify audio sync on an old 3DS.
 2. Circles: measure frame time on an old 3DS with dense maps.
 3. Full standard mode polish: slider render-to-texture for speed, hit sounds, kiai effects.
-4. Song select and loading: `.osz` extraction, metadata cache, background images, sorting and search.
+4. Song select and loading: metadata cache, background images, sorting and search.
 5. Calibration: tap-along offset wizard, touch alignment, per-map offset.
 6. Default skin and sounds.
 7. Local multiplayer over UDS: lobby, map MD5 check, synced start, live scoreboard, results.

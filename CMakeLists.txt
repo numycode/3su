@@ -13,8 +13,11 @@ add_library(3su_core STATIC
     source/core/gameplay.cpp
     source/core/mods.cpp
     source/core/score.cpp
+    source/core/zip.cpp
 )
+find_package(ZLIB REQUIRED)
 target_include_directories(3su_core PUBLIC source/core)
+target_link_libraries(3su_core PUBLIC ZLIB::ZLIB)
 if(NOT MSVC)
     target_compile_options(3su_core PRIVATE -Wall -Wextra)
 endif()

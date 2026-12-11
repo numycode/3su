@@ -157,12 +157,13 @@ void SongSelectScreen::draw(AppContext& ctx) {
 
     if (songs.empty()) {
         textCentered("No beatmaps found", 200, 90, 0.8f, theme::text);
-        textCentered("Put extracted beatmap folders in", 200, 125, 0.5f, theme::textDim);
-        textCentered("sdmc:/3ds/3su/songs/<song>/*.osu", 200, 145, 0.5f, theme::accent);
+        textCentered("Put .osz files or beatmap folders in", 200, 125, 0.5f, theme::textDim);
+        textCentered("sdmc:/3ds/3su/songs/", 200, 145, 0.5f, theme::accent);
+        textCentered(".osz files are imported when 3su starts", 200, 165, 0.42f, theme::textDim);
         if (ctx.library.archives > 0) {
             char buf[96];
-            std::snprintf(buf, sizeof(buf), "%d .osz file(s) found: extract them first (zip)", ctx.library.archives);
-            textCentered(buf, 200, 175, 0.42f, theme::meh);
+            std::snprintf(buf, sizeof(buf), "%d .osz file(s) were not imported (see message below)", ctx.library.archives);
+            textCentered(buf, 200, 190, 0.42f, theme::meh);
         }
     } else {
         int first = std::max(0, static_cast<int>(std::floor(scroll_)) - 3);

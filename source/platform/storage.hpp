@@ -2,6 +2,7 @@
 
 // SD card layout, the song library and persistent settings.
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,7 @@ namespace platform {
 extern const char* const kDataDir;
 extern const char* const kSongsDir;
 extern const char* const kSettingsPath;
+extern const char* const kImportedDir; // archives go here after a successful import
 
 bool readTextFile(const std::string& path, std::string& out);
 bool writeTextFile(const std::string& path, const std::string& data);
@@ -35,6 +37,23 @@ struct ScanResult {
 };
 
 ScanResult scanSongs();
+
+struct ImportProgress {
+    int archive = 0, archives = 0; // 1-based index of the archive being extracted
+    int file = 0, files = 0;       // files done in that archive
+    std::string name;              // archive file name
+};
+
+struct ImportResult {
+    int imported = 0;
+    int failed = 0;
+    std::string lastError; // "name: reason" of the last failure
+};
+
+// Extract every .osz in the songs folder into its own folder (through a
+// ".part" folder that is renamed when complete), then move the archive to
+// kImportedDir. Nothing is deleted. `progress` returns false to stop.
+ImportResult importArchives(const std::function<bool(const ImportProgress&)>& progress);
 
 struct Settings {
     int audioOffsetMs = 0; // positive: notes are judged later
