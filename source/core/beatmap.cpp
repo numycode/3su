@@ -82,6 +82,8 @@ void parseGeneral(Beatmap& m, std::string_view key, std::string_view value) {
     else if (key == "PreviewTime") m.previewTime = toInt(value, -1);
     else if (key == "Mode") m.mode = toInt(value);
     else if (key == "StackLeniency") m.stackLeniency = static_cast<float>(toDouble(value, 0.7));
+    else if (key == "SampleSet") m.defaultSampleSet = value == "Soft" ? 2 : (value == "Drum" ? 3 : 1);
+    else if (key == "SampleVolume") m.defaultSampleVolume = toInt(value, 100);
 }
 
 void parseMetadata(Beatmap& m, std::string_view key, std::string_view value) {
@@ -125,9 +127,9 @@ void parseTimingPoint(Beatmap& m, std::string_view line, std::vector<std::string
     tp.time = toDouble(parts[0]);
     tp.beatLength = toDouble(parts[1], 500.0);
     if (parts.size() > 2) tp.meter = toInt(parts[2], 4);
-    if (parts.size() > 3) tp.sampleSet = toInt(parts[3]);
+    tp.sampleSet = parts.size() > 3 ? toInt(parts[3]) : m.defaultSampleSet;
     if (parts.size() > 4) tp.sampleIndex = toInt(parts[4]);
-    if (parts.size() > 5) tp.volume = toInt(parts[5], 100);
+    tp.volume = parts.size() > 5 ? toInt(parts[5], 100) : m.defaultSampleVolume;
     if (parts.size() > 6) tp.uninherited = toInt(parts[6], 1) != 0;
     else tp.uninherited = tp.beatLength > 0.0;
     if (parts.size() > 7) tp.kiai = (toInt(parts[7]) & 1) != 0;
@@ -171,9 +173,19 @@ void parseHitObject(Beatmap& m, std::string_view line, std::vector<std::string_v
     o.newCombo = (type & 4) != 0;
     o.comboSkip = (type >> 4) & 7;
     if (parts.size() > 4) o.hitSound = toInt(parts[4]);
+    // hitSample: "normalSet:additionSet:index:volume:filename".
+    auto parseSamples = [&](std::string_view field) {
+        split(field, ':', sub);
+        if (sub.size() > 0) o.samples.normalSet = toInt(sub[0]);
+        if (sub.size() > 1) o.samples.additionSet = toInt(sub[1]);
+        if (sub.size() > 2) o.samples.index = toInt(sub[2]);
+        if (sub.size() > 3) o.samples.volume = toInt(sub[3]);
+        if (sub.size() > 4) o.samples.filename = std::string(trim(sub[4]));
+    };
 
     if (type & 1) {
         o.type = ObjectType::Circle;
+        if (parts.size() > 5) parseSamples(parts[5]);
     } else if (type & 2) {
         o.type = ObjectType::Slider;
         if (parts.size() < 8) return;
@@ -193,10 +205,28 @@ void parseHitObject(Beatmap& m, std::string_view line, std::vector<std::string_v
         }
         o.slides = std::max(1, toInt(parts[6], 1));
         o.pixelLength = std::max(0.0, toDouble(parts[7]));
+        // edgeSounds "2|0|8", edgeSets "1:2|0:0|...", then hitSample.
+        o.edges.assign(static_cast<size_t>(o.slides) + 1, EdgeSound{o.hitSound, 0, 0});
+        if (parts.size() > 8) {
+            split(parts[8], '|', sub);
+            for (size_t i = 0; i < sub.size() && i < o.edges.size(); ++i) o.edges[i].sounds = toInt(sub[i]);
+        }
+        if (parts.size() > 9) {
+            split(parts[9], '|', sub);
+            std::vector<std::string_view> sets(sub.begin(), sub.end());
+            std::vector<std::string_view> pair;
+            for (size_t i = 0; i < sets.size() && i < o.edges.size(); ++i) {
+                split(sets[i], ':', pair);
+                if (pair.size() > 0) o.edges[i].normalSet = toInt(pair[0]);
+                if (pair.size() > 1) o.edges[i].additionSet = toInt(pair[1]);
+            }
+        }
+        if (parts.size() > 10) parseSamples(parts[10]);
     } else {
         o.type = ObjectType::Spinner;
         o.rawPos = o.pos = {kPlayfieldWidth / 2.0f, kPlayfieldHeight / 2.0f};
         if (parts.size() > 5) o.endTime = std::max(time, toDouble(parts[5], time));
+        if (parts.size() > 6) parseSamples(parts[6]);
         o.newCombo = true;
     }
     m.objects.push_back(std::move(o));

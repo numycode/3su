@@ -9,6 +9,7 @@
 #include "audio.hpp"
 #include "gfx.hpp"
 #include "screens.hpp"
+#include "sfx.hpp"
 #include "storage.hpp"
 
 namespace {
@@ -89,6 +90,7 @@ int main(int, char**) {
     ctx.audioOk = platform::audioSystemInit();
     platform::ensureDirectories();
     ctx.settings.load();
+    platform::Sfx::get().setVolume(ctx.settings.effectVolume);
     importWithProgress(ctx);
     ctx.library = platform::scanSongs();
 
@@ -114,6 +116,11 @@ int main(int, char**) {
         }
 
         if (next != screen) {
+            auto& sfx = platform::Sfx::get();
+            if (next == ui::ScreenId::Play && screen == ui::ScreenId::SongSelect) sfx.play("menu-confirm");
+            else if (next == ui::ScreenId::Play) sfx.play("menu-select"); // retry
+            else if (next == ui::ScreenId::Settings) sfx.play("menu-select");
+            else if (next == ui::ScreenId::SongSelect && screen != ui::ScreenId::Settings) sfx.play("menu-back");
             if (next == ui::ScreenId::Play) {
                 std::string error;
                 const auto& song = ctx.library.songs[static_cast<size_t>(ctx.selected)];
@@ -146,6 +153,7 @@ int main(int, char**) {
     ctx.settings.save();
     ctx.input.stop();
     ctx.music.close();
+    platform::Sfx::get().stopAll();
     platform::audioSystemExit();
     ui::exit();
     return 0;

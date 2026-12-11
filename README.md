@@ -27,6 +27,10 @@ Early. Today it has:
 - A dark UI with a lazer-like feel: song-select carousel with preview audio, gameplay HUD
   (score, accuracy, combo, HP, hit-error meter, progress), pause menu, results with
   unstable rate.
+- Hit sounds and menu sounds. A beatmap's own samples are used first (custom sample
+  sets, per-object and per-slider-edge banks, volumes and file names, as lazer reads
+  them), then any sounds you put in `sdmc:/3ds/3su/skin/`, then 3su's own built-in
+  sounds, which are synthesized when the game starts (no third-party audio is bundled).
 - Mods with lazer's rules and score multipliers: Easy (with two extra lives), No Fail,
   Half Time, Hard Rock (with the vertical flip), Sudden Death, Perfect, Double Time,
   Nightcore, Hidden, Relax and Autoplay, picked in a mod select overlay. DT and HT
@@ -48,6 +52,12 @@ emulator yet, so expect rough edges.
 4. Launch 3su from the Homebrew Launcher.
 
 Audio must be MP3 or Ogg Vorbis. Settings are stored in `sdmc:/3ds/3su/settings.ini`.
+
+To use other default hit sounds, put them in `sdmc:/3ds/3su/skin/` named like
+`normal-hitnormal.wav`, `soft-hitwhistle.wav`, `drum-hitclap.ogg`, `normal-slidertick.wav`,
+`spinnerbonus.wav`, `combobreak.wav` or `menu-confirm.wav` (WAV, Ogg or MP3). Any sound
+missing there falls back to the built-in one. See [resources/README.md](resources/README.md)
+for sound sets with their own licences.
 
 ### Controls
 
@@ -132,10 +142,10 @@ resources/    third-party assets with their own licenses (none yet)
 
 1. Toolchain and clock: verify audio sync on an old 3DS.
 2. Circles: measure frame time on an old 3DS with dense maps.
-3. Full standard mode polish: slider render-to-texture for speed, hit sounds, kiai effects.
+3. Full standard mode polish: slider render-to-texture for speed, kiai effects.
 4. Song select and loading: metadata cache, background images, sorting and search.
 5. Calibration: tap-along offset wizard, touch alignment, per-map offset.
-6. Default skin and sounds.
+6. Default skin.
 7. Local multiplayer over UDS: lobby, map MD5 check, synced start, live scoreboard, results.
 8. Online multiplayer through a small relay server, room codes.
 9. PC packer tool: `.osz` to a console-friendly pack (DSP-ADPCM audio, scaled images).

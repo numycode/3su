@@ -70,6 +70,7 @@ ImportResult importArchivesIn(const std::string& songsDir, const std::string& im
 struct Settings {
     int audioOffsetMs = 0; // positive: notes are judged later
     float musicVolume = 0.8f;
+    float effectVolume = 0.8f; // hit sounds and menu sounds
     uint32_t mods = 0;     // core::ModSet bits
     std::string lastSong;  // osuPath of the last selection
 

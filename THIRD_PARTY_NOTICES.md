@@ -13,6 +13,7 @@ Only code was ported. No assets, names or branding from that project are used.
 | `source/core/beatmap.*` (post-processing) | `osu.Game.Rulesets.Osu/Objects/OsuHitObject.cs`, `osu.Game.Rulesets.Osu/Objects/Slider.cs`, `osu.Game/Rulesets/Objects/SliderEventGenerator.cs`, `osu.Game.Rulesets.Osu/Beatmaps/OsuBeatmapProcessor.cs` |
 | `source/core/score.*` | `osu.Game/Rulesets/Scoring/HitResult.cs`, `ScoreProcessor.cs`, `HealthProcessor.cs`, `DrainingHealthProcessor.cs`, `osu.Game.Rulesets.Osu/Scoring/OsuScoreProcessor.cs`, `OsuHealthProcessor.cs` |
 | `source/core/mods.*` | `osu.Game/Rulesets/Mods/ModEasy.cs`, `ModEasyWithExtraLives.cs`, `ModHardRock.cs`, `ModNoFail.cs`, `ModSuddenDeath.cs`, `ModPerfect.cs`, `ModFailCondition.cs`, `ModDoubleTime.cs`, `ModHalfTime.cs`, `ModNightcore.cs`, `ModRateAdjust.cs`, `ModRelax.cs`, `osu.Game.Rulesets.Osu/Mods/OsuModEasy.cs`, `OsuModHardRock.cs`, `OsuModHidden.cs`, `OsuModRelax.cs`, `osu.Game.Rulesets.Osu/Scoring/OsuScoreMultiplierCalculatorV2.cs` |
+| `source/core/hitsounds.*`, `source/core/beatmap.*` (hit samples) | `osu.Game/Rulesets/Objects/Legacy/ConvertHitObjectParser.cs`, `osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs` |
 | `source/core/gameplay.*` | `osu.Game.Rulesets.Osu/UI/StartTimeOrderedHitPolicy.cs`, `Objects/Drawables/DrawableHitCircle.cs`, `SliderInputManager.cs`, `DrawableSpinner.cs`, `SpinnerSpinHistory.cs`, `Skinning/Default/SpinnerRotationTracker.cs` |
 
 Changes for the 3DS (touch input, fixed-step simulation) are marked `3su:` in the code.

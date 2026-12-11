@@ -5,6 +5,7 @@
 #include "curve.hpp"
 #include "gfx.hpp"
 #include "screens.hpp"
+#include "sfx.hpp"
 
 namespace ui {
 namespace {
@@ -123,6 +124,8 @@ bool PlayScreen::load(AppContext& ctx, const platform::SongEntry& song, std::str
     ctx.music.setRate(mods_.rate());
     clock_.setRate(mods_.rate());
     autoplay_ = mods_.has(core::Mod::Autoplay);
+    platform::Sfx::get().setVolume(ctx.settings.effectVolume);
+    platform::Sfx::get().setBeatmapFolder(song.folder);
     restart(ctx);
     return true;
 }
@@ -137,6 +140,8 @@ void PlayScreen::restart(AppContext& ctx) {
     state_ = State::Playing;
     shownHealth_ = 1.0f;
     lastCombo_ = 0;
+    soundedResults_ = 0;
+    soundCombo_ = 0;
     cursorVisible_ = false;
 
     const auto& d = game_.difficulty();
@@ -160,6 +165,44 @@ void PlayScreen::leave(AppContext& ctx, bool keepMusic) {
     ctx.input.stop();
     // After a clear the track keeps playing into results and song select, like lazer.
     if (!keepMusic) ctx.music.close();
+}
+
+// Hit sounds for new results, like lazer's DrawableHitObject.PlaySamples:
+// circles, slider edges and spinners play their samples when hit, slider
+// ticks play "slidertick", spinner bonus ticks "spinnerbonus", and losing a
+// combo above 20 plays "combobreak".
+void PlayScreen::playHitSounds() {
+    auto& sfx = platform::Sfx::get();
+    const auto& results = game_.results();
+    for (; soundedResults_ < results.size(); ++soundedResults_) {
+        const core::JudgementResult& r = results[soundedResults_];
+        if (r.objectIndex < 0 || static_cast<size_t>(r.objectIndex) >= map_.objects.size()) continue;
+        const core::HitObject& o = map_.objects[static_cast<size_t>(r.objectIndex)];
+        bool hit = r.type != core::HitResult::Miss && r.type != core::HitResult::None &&
+                   r.type != core::HitResult::IgnoreMiss && r.type != core::HitResult::LargeTickMiss;
+        if (!hit) continue;
+        float pan = static_cast<float>((o.pos.x / 512.0 - 0.5) * 0.6);
+        auto playAll = [&](int edge) {
+            for (const auto& req : core::hitSamples(map_, o, edge)) sfx.play(req, pan);
+        };
+        switch (r.kind) {
+        case core::JudgedKind::Circle:
+        case core::JudgedKind::Spinner: playAll(-1); break;
+        case core::JudgedKind::SliderHead: playAll(0); break;
+        case core::JudgedKind::SliderTail: playAll(o.slides); break;
+        case core::JudgedKind::SliderRepeat: {
+            int edge = o.spanDuration > 0 ? static_cast<int>(std::lround((r.time - o.time) / o.spanDuration)) : 1;
+            playAll(std::clamp(edge, 1, std::max(1, o.slides - 1)));
+            break;
+        }
+        case core::JudgedKind::SliderTick: sfx.play(core::sliderTickSample(map_, o, r.time), pan); break;
+        case core::JudgedKind::SpinnerBonusTick: sfx.play("spinnerbonus", 1.0f, pan); break;
+        default: break;
+        }
+    }
+    int combo = game_.score().combo;
+    if (combo == 0 && soundCombo_ > 20) sfx.play("combobreak");
+    soundCombo_ = combo;
 }
 
 double PlayScreen::gameTimeAt(u64 tick, const AppContext& ctx) const {
@@ -289,6 +332,7 @@ ScreenId PlayScreen::update(AppContext& ctx, const FrameInput& in) {
         now_ = gameTimeAt(svcGetSystemTick(), ctx);
         feedInputs(ctx);
         game_.update(now_);
+        playHitSounds();
 
         if (game_.failed() && mods_.restartOnFail()) {
             restart(ctx); // Perfect restarts straight away, like lazer

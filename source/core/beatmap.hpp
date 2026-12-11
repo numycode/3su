@@ -56,6 +56,22 @@ struct SliderNested {
     int span = 0;
 };
 
+// The hitSample field "normalSet:additionSet:index:volume:filename" (0 = inherit).
+struct SampleSettings {
+    int normalSet = 0;   // 0 auto, 1 normal, 2 soft, 3 drum
+    int additionSet = 0;
+    int index = 0;
+    int volume = 0;      // percent
+    std::string filename;
+};
+
+// A slider's head, repeats and tail each have their own sounds.
+struct EdgeSound {
+    int sounds = 0; // bit 1 whistle, 2 finish, 3 clap (same as hitSound)
+    int normalSet = 0;
+    int additionSet = 0;
+};
+
 struct BreakPeriod {
     double start = 0.0;
     double end = 0.0;
@@ -69,7 +85,9 @@ struct HitObject {
     Vec2 rawPos;          // position as written in the file
     bool newCombo = false;
     int comboSkip = 0;
-    int hitSound = 0;
+    int hitSound = 0; // bit 1 whistle, 2 finish, 3 clap
+    SampleSettings samples;
+    std::vector<EdgeSound> edges; // sliders: slides + 1 entries
 
     // Derived during post-processing.
     int comboIndex = 0;  // index into the combo colour list (combo index with offsets, 0-based)
@@ -107,6 +125,8 @@ struct Beatmap {
     int previewTime = -1;
     int mode = 0;
     float stackLeniency = 0.7f;
+    int defaultSampleSet = 1;      // [General] SampleSet, for timing points without one
+    int defaultSampleVolume = 100; // [General] SampleVolume
 
     // [Metadata]
     std::string title, titleUnicode, artist, artistUnicode, creator, version, source, tags;

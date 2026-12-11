@@ -358,6 +358,7 @@ void Settings::parse(const std::string& text) {
         std::string value = line.substr(eq + 1);
         if (key == "audio_offset_ms") audioOffsetMs = std::clamp(std::atoi(value.c_str()), -300, 300);
         else if (key == "music_volume") musicVolume = std::clamp(static_cast<float>(std::atof(value.c_str())), 0.0f, 1.0f);
+        else if (key == "effect_volume") effectVolume = std::clamp(static_cast<float>(std::atof(value.c_str())), 0.0f, 1.0f);
         else if (key == "playfield_scale") playfieldScalePercent = std::clamp(std::atoi(value.c_str()), 50, 62);
         else if (key == "hit_error_meter") showHitErrorMeter = value == "1";
         else if (key == "judgement_counts") showJudgementCounts = value == "1";
@@ -375,6 +376,8 @@ std::string Settings::serialize() const {
     std::snprintf(buf, sizeof(buf), "audio_offset_ms=%d\n", audioOffsetMs);
     out += buf;
     std::snprintf(buf, sizeof(buf), "music_volume=%.2f\n", static_cast<double>(musicVolume));
+    out += buf;
+    std::snprintf(buf, sizeof(buf), "effect_volume=%.2f\n", static_cast<double>(effectVolume));
     out += buf;
     std::snprintf(buf, sizeof(buf), "mods=%lu\n", static_cast<unsigned long>(mods));
     out += buf;

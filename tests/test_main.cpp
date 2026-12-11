@@ -1,6 +1,8 @@
 // Host-side tests for the portable core. Build with CMake (see README).
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -11,6 +13,8 @@
 #include "curve.hpp"
 #include "difficulty.hpp"
 #include "gameplay.hpp"
+#include "hitsounds.hpp"
+#include "pcm.hpp"
 #include "storage.hpp"
 #include "zip.hpp"
 
@@ -610,6 +614,7 @@ void testSettings() {
     platform::Settings a;
     a.audioOffsetMs = -35;
     a.musicVolume = 0.45f;
+    a.effectVolume = 0.3f;
     a.mods = 0x123;
     a.lastSong = "sdmc:/3ds/3su/songs/x/y.osu";
     a.playfieldScalePercent = 60;
@@ -621,6 +626,7 @@ void testSettings() {
     b.parse(a.serialize());
     CHECK(b.audioOffsetMs == -35);
     CHECK_NEAR(b.musicVolume, 0.45, 1e-6);
+    CHECK_NEAR(b.effectVolume, 0.3, 1e-6);
     CHECK(b.mods == 0x123);
     CHECK(b.lastSong == a.lastSong);
     CHECK(b.playfieldScalePercent == 60);
@@ -752,6 +758,113 @@ void testLibraryCache() {
     CHECK(std::system(cmd.c_str()) == 0);
 }
 
+void testHitSounds() {
+    std::printf("hit sounds\n");
+    const char* osu =
+        "osu file format v14\n[General]\nSampleSet: Soft\n[Difficulty]\nSliderMultiplier:1.4\nSliderTickRate:1\n"
+        "[TimingPoints]\n0,500,4\n2000,-100,4,3,2,40,0,0\n"
+        "[HitObjects]\n"
+        "100,100,1000,1,0,0:0:0:0:\n"           // plain: soft hitnormal (General default)
+        "100,100,1100,1,10,1:0:0:0:\n"          // whistle+clap, normal bank, additions inherit normal
+        "100,100,1200,1,4,0:3:0:70:\n"          // finish from the drum bank, volume 70
+        "100,100,2000,1,0,0:0:0:0:\n"           // timing point at 2000: drum, index 2, volume 40
+        "100,100,2500,1,8,0:0:0:0:shot.wav\n"   // explicit file
+        "100,100,3000,2,0,L|300:100,2,200,2|0|4,1:0|0:0|3:2,0:0:0:0:\n";
+    core::Beatmap m;
+    std::string err;
+    CHECK(core::parseBeatmap(osu, m, &err));
+    if (m.objects.size() != 6) {
+        CHECK(m.objects.size() == 6);
+        return;
+    }
+    CHECK(m.timingPoints[0].sampleSet == 2); // default from [General]
+    auto a = core::hitSamples(m, m.objects[0]);
+    CHECK(a.size() == 1 && a[0].name == "soft-hitnormal" && a[0].volume == 100 && a[0].index == 0);
+    CHECK(core::beatmapSampleFiles(a[0]).empty()); // index 0: skin/default only
+    auto b = core::hitSamples(m, m.objects[1]);
+    CHECK(b.size() == 3 && b[0].name == "normal-hitnormal" && b[1].name == "normal-hitwhistle" && b[2].name == "normal-hitclap");
+    auto c = core::hitSamples(m, m.objects[2]);
+    CHECK(c.size() == 2 && c[0].name == "soft-hitnormal" && c[1].name == "drum-hitfinish" && c[1].volume == 70);
+    auto d = core::hitSamples(m, m.objects[3]);
+    CHECK(d.size() == 1 && d[0].name == "drum-hitnormal" && d[0].index == 2 && d[0].volume == 40);
+    auto files = core::beatmapSampleFiles(d[0]);
+    CHECK(files.size() == 3 && files[0] == "drum-hitnormal2.wav" && files[1] == "drum-hitnormal2.ogg");
+    auto e = core::hitSamples(m, m.objects[4]);
+    CHECK(e.size() == 1 && e[0].filename == "shot.wav");
+    CHECK(core::beatmapSampleFiles(e[0]).size() == 1);
+    const auto& sl = m.objects[5];
+    CHECK(sl.edges.size() == 3);
+    auto h0 = core::hitSamples(m, sl, 0);
+    CHECK(h0.size() == 2 && h0[0].name == "normal-hitnormal" && h0[1].name == "normal-hitwhistle");
+    auto h1 = core::hitSamples(m, sl, 1);
+    CHECK(h1.size() == 1 && h1[0].name == "drum-hitnormal");
+    auto h2 = core::hitSamples(m, sl, 2);
+    CHECK(h2.size() == 2 && h2[0].name == "drum-hitnormal" && h2[1].name == "soft-hitfinish");
+    CHECK(core::sliderTickSample(m, sl, sl.time + 100).name == "drum-slidertick");
+    CHECK(std::string(core::bankName(9)) == "normal");
+}
+
+std::string wavBytes(int format, int channels, int rate, int bits, const std::string& data, bool extensible = false) {
+    auto le = [](uint32_t v, int n) {
+        std::string s;
+        for (int i = 0; i < n; ++i) s += static_cast<char>((v >> (8 * i)) & 0xFF);
+        return s;
+    };
+    int align = channels * bits / 8;
+    std::string fmt = le(extensible ? 0xFFFE : static_cast<uint32_t>(format), 2) + le(static_cast<uint32_t>(channels), 2) +
+                      le(static_cast<uint32_t>(rate), 4) + le(static_cast<uint32_t>(rate * align), 4) +
+                      le(static_cast<uint32_t>(align), 2) + le(static_cast<uint32_t>(bits), 2);
+    if (extensible) fmt += le(22, 2) + le(static_cast<uint32_t>(bits), 2) + le(3, 4) + le(static_cast<uint32_t>(format), 2) + std::string(14, '\0');
+    std::string body = "WAVE" + std::string("fmt ") + le(static_cast<uint32_t>(fmt.size()), 4) + fmt +
+                       "LIST" + le(3, 4) + "abc" + std::string(1, '\0') + // odd chunk with pad byte
+                       "data" + le(static_cast<uint32_t>(data.size()), 4) + data;
+    return "RIFF" + le(static_cast<uint32_t>(body.size()), 4) + body;
+}
+
+void testWav() {
+    std::printf("wav\n");
+    core::PcmSample p;
+    std::string err;
+    std::string s16 = std::string("\x00\x40\x00\xC0", 4); // 16384, -16384
+    CHECK(core::parseWav(wavBytes(1, 1, 22050, 16, s16), p, &err));
+    CHECK(p.rate == 22050 && p.channels == 1 && p.data.size() == 2 && p.data[0] == 16384 && p.data[1] == -16384);
+    CHECK(core::parseWav(wavBytes(1, 2, 44100, 8, std::string("\x80\xFF\x00\x80", 4)), p));
+    CHECK(p.channels == 2 && p.frames() == 2 && p.data[0] == 0 && p.data[1] == 127 * 256 && p.data[2] == -32768);
+    float f[2] = {0.5f, -2.0f};
+    CHECK(core::parseWav(wavBytes(3, 1, 48000, 32, std::string(reinterpret_cast<char*>(f), 8), true), p));
+    CHECK(p.data.size() == 2 && std::abs(p.data[0] - 16383) <= 1 && p.data[1] == -32768);
+    std::string s24 = std::string("\x00\x00\x40\x00\x00\xC0", 6);
+    CHECK(core::parseWav(wavBytes(1, 1, 44100, 24, s24), p));
+    CHECK(p.data.size() == 2 && p.data[0] == 16384 && p.data[1] == -16384);
+    // Four channels mix down to stereo.
+    std::string quad = std::string("\x00\x10\x00\x20\x00\x10\x00\x20", 8);
+    CHECK(core::parseWav(wavBytes(1, 4, 44100, 16, quad), p));
+    CHECK(p.channels == 2 && p.data.size() == 2 && p.data[0] == 0x1000 && p.data[1] == 0x2000);
+    CHECK(!core::parseWav("RIFF", p, &err));
+    CHECK(!core::parseWav(wavBytes(2, 1, 44100, 4, "xx"), p, &err)); // ADPCM
+    // Truncated data still yields the whole frames that are there.
+    std::string w = wavBytes(1, 1, 44100, 16, std::string("\x01\x00\x02\x00\x03\x00", 6));
+    CHECK(core::parseWav(w.substr(0, w.size() - 3), p) && p.data.size() == 1);
+}
+
+void testDefaultSounds() {
+    std::printf("default sounds\n");
+    const char* names[] = {"normal-hitnormal", "soft-hitwhistle", "drum-hitfinish", "normal-hitclap", "soft-slidertick",
+                           "spinnerbonus", "combobreak", "menu-select", "menu-hover", "menu-confirm", "menu-back"};
+    for (const char* n : names) {
+        core::PcmSample p;
+        bool ok = core::synthesizeDefault(n, p);
+        CHECK(ok);
+        int peak = 0;
+        for (int16_t v : p.data) peak = std::max(peak, std::abs(static_cast<int>(v)));
+        CHECK(p.rate == 44100 && p.channels == 1 && p.frames() > 1000 && p.frames() < 44100);
+        CHECK(peak > 3000 && peak <= 32767);
+        CHECK(std::abs(p.data[0]) < 100); // fades in, no click
+    }
+    core::PcmSample p;
+    CHECK(!core::synthesizeDefault("normal-nonsense", p));
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -783,6 +896,9 @@ int main(int argc, char** argv) {
     testImport();
     testBpm();
     testLibraryCache();
+    testHitSounds();
+    testWav();
+    testDefaultSounds();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

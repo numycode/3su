@@ -5,6 +5,7 @@
 #include "gfx.hpp"
 #include "mod_select.hpp"
 #include "screens.hpp"
+#include "sfx.hpp"
 
 namespace ui {
 namespace {
@@ -64,6 +65,7 @@ void SongSelectScreen::select(AppContext& ctx, int index) {
     if (n == 0) return;
     index = std::clamp(index, 0, n - 1);
     if (index == ctx.selected) return;
+    platform::Sfx::get().play("menu-hover");
     ctx.selected = index;
     selectTick_ = svcGetSystemTick();
     previewPending_ = true;
@@ -127,8 +129,12 @@ ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
         }
     }
 
-    if (in.down & KEY_X) modSelect_.show();
+    if (in.down & KEY_X) {
+        modSelect_.show();
+        platform::Sfx::get().play("menu-select");
+    }
     if (in.down & KEY_Y) {
+        platform::Sfx::get().play("menu-select");
         mods.toggle(core::Mod::Autoplay);
         ctx.settings.mods = mods.bits();
     }
@@ -139,7 +145,10 @@ ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
     if (in.touch.down) {
         const float tx = in.touch.x, ty = in.touch.y;
         if (kPlayButton.contains(tx, ty)) play = true;
-        else if (kModsButton.contains(tx, ty)) modSelect_.show();
+        else if (kModsButton.contains(tx, ty)) {
+            modSelect_.show();
+            platform::Sfx::get().play("menu-select");
+        }
         else if (kSettingsButton.contains(tx, ty)) return ScreenId::Settings;
         else if (kOffsetMinus.contains(tx, ty)) ctx.settings.audioOffsetMs = std::max(-300, ctx.settings.audioOffsetMs - 5);
         else if (kOffsetPlus.contains(tx, ty)) ctx.settings.audioOffsetMs = std::min(300, ctx.settings.audioOffsetMs + 5);

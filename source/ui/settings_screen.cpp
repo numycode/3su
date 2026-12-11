@@ -7,6 +7,7 @@
 
 #include "gfx.hpp"
 #include "screens.hpp"
+#include "sfx.hpp"
 
 namespace ui {
 namespace {
@@ -22,6 +23,7 @@ struct Item {
 
 enum ItemId {
     kMusicVolume,
+    kEffectVolume,
     kAudioOffset,
     kPlayfieldScale,
     kHitErrorMeter,
@@ -35,6 +37,10 @@ enum ItemId {
 
 const Item kItems[kItemCount] = {
     {"Audio", "Music volume", "Volume of the music in song select and gameplay.", Kind::Slider},
+    {"Audio", "Effect volume",
+     "Volume of hit sounds and menu sounds. Beatmaps' own samples are used first, then sdmc:/3ds/3su/skin, then 3su's "
+     "built-in sounds.",
+     Kind::Slider},
     {"Audio", "Audio offset",
      "Positive values judge notes later. Raise it if you hit late on beat, lower it if you hit early.", Kind::Slider},
     {"Gameplay", "Playfield size",
@@ -51,7 +57,7 @@ const Item kItems[kItemCount] = {
     {"", "Back", "Save and return to song select.", Kind::Action},
 };
 
-constexpr float kRowH = 23.0f, kListTop = 4.0f;
+constexpr float kRowH = 21.0f, kListTop = 4.0f;
 
 float rowY(int i) {
     // Extra gap before each new section.
@@ -88,6 +94,9 @@ float sliderValue(const platform::Settings& s, int id, char* buf, size_t n) {
     case kMusicVolume:
         std::snprintf(buf, n, "%d%%", static_cast<int>(s.musicVolume * 100.0f + 0.5f));
         return s.musicVolume;
+    case kEffectVolume:
+        std::snprintf(buf, n, "%d%%", static_cast<int>(s.effectVolume * 100.0f + 0.5f));
+        return s.effectVolume;
     case kAudioOffset:
         std::snprintf(buf, n, "%+d ms", s.audioOffsetMs);
         return (s.audioOffsetMs + 300) / 600.0f;
@@ -102,6 +111,7 @@ void setSlider(platform::Settings& s, int id, float t) {
     t = std::clamp(t, 0.0f, 1.0f);
     switch (id) {
     case kMusicVolume: s.musicVolume = static_cast<float>(static_cast<int>(t * 20.0f + 0.5f)) / 20.0f; break;
+    case kEffectVolume: s.effectVolume = static_cast<float>(static_cast<int>(t * 20.0f + 0.5f)) / 20.0f; break;
     case kAudioOffset: s.audioOffsetMs = static_cast<int>((t * 600.0f - 300.0f) / 5.0f + (t >= 0.5f ? 0.5f : -0.5f)) * 5; break;
     case kPlayfieldScale: s.playfieldScalePercent = 50 + static_cast<int>(t * 12.0f + 0.5f); break;
     default: break;
@@ -111,6 +121,7 @@ void setSlider(platform::Settings& s, int id, float t) {
 void stepSlider(platform::Settings& s, int id, int dir) {
     switch (id) {
     case kMusicVolume: s.musicVolume = std::clamp(s.musicVolume + 0.05f * dir, 0.0f, 1.0f); break;
+    case kEffectVolume: s.effectVolume = std::clamp(s.effectVolume + 0.05f * dir, 0.0f, 1.0f); break;
     case kAudioOffset: s.audioOffsetMs = std::clamp(s.audioOffsetMs + 5 * dir, -300, 300); break;
     case kPlayfieldScale: s.playfieldScalePercent = std::clamp(s.playfieldScalePercent + dir, 50, 62); break;
     default: break;
@@ -125,7 +136,9 @@ void SettingsScreen::enter(AppContext&) { cursor_ = 0; dragging_ = -1; }
 
 ScreenId SettingsScreen::update(AppContext& ctx, const FrameInput& in) {
     auto& s = ctx.settings;
-    float before = s.musicVolume;
+    float before = s.musicVolume, effectBefore = s.effectVolume;
+    int cursorBefore = cursor_;
+    auto& sfx = platform::Sfx::get();
 
     if (in.repeat & kMenuUp) cursor_ = (cursor_ + kItemCount - 1) % kItemCount;
     if (in.repeat & kMenuDown) cursor_ = (cursor_ + 1) % kItemCount;
@@ -136,7 +149,10 @@ ScreenId SettingsScreen::update(AppContext& ctx, const FrameInput& in) {
     }
     bool leave = (in.down & (KEY_B | KEY_START)) != 0;
     if (in.down & KEY_A) {
-        if (item.kind == Kind::Toggle) flip(s, cursor_);
+        if (item.kind == Kind::Toggle) {
+            flip(s, cursor_);
+            sfx.play("menu-select");
+        }
         if (item.kind == Kind::Action) leave = true;
     }
 
@@ -146,7 +162,10 @@ ScreenId SettingsScreen::update(AppContext& ctx, const FrameInput& in) {
             float y = rowY(i);
             if (in.touch.y < y || in.touch.y > y + kRowH - 2) continue;
             cursor_ = i;
-            if (kItems[i].kind == Kind::Toggle) flip(s, i);
+            if (kItems[i].kind == Kind::Toggle) {
+                flip(s, i);
+                sfx.play("menu-select");
+            }
             if (kItems[i].kind == Kind::Action) leave = true;
             if (kItems[i].kind == Kind::Slider && in.touch.x >= kSliderX - 8) dragging_ = i;
         }
@@ -155,8 +174,14 @@ ScreenId SettingsScreen::update(AppContext& ctx, const FrameInput& in) {
     if (!in.touch.held) dragging_ = -1;
 
     if (s.musicVolume != before && ctx.music.isOpen()) ctx.music.setVolume(s.musicVolume * 0.7f);
+    if (s.effectVolume != effectBefore) {
+        sfx.setVolume(s.effectVolume);
+        sfx.play("normal-hitnormal"); // preview at the new volume
+    }
+    if (cursor_ != cursorBefore) sfx.play("menu-hover");
 
     if (leave) {
+        sfx.play("menu-back");
         s.save();
         return ScreenId::SongSelect;
     }
@@ -215,22 +240,22 @@ void SettingsScreen::draw(AppContext& ctx) {
         bool sel = i == cursor_;
         if (std::string(it.section) != lastSection && it.section[0]) lastSection = it.section;
         roundRect(6, y, 308, kRowH - 2, 6, sel ? theme::surfaceHigh : theme::surface);
-        if (sel) rect(6, y + 5, 3, kRowH - 12, theme::accent);
-        text(it.label, 16, y + 5, 0.45f, sel ? theme::text : theme::textDim);
+        if (sel) rect(6, y + 4, 3, kRowH - 10, theme::accent);
+        text(it.label, 16, y + 3, 0.45f, sel ? theme::text : theme::textDim);
         char buf[24];
         switch (it.kind) {
         case Kind::Slider: {
             float v = sliderValue(s, i, buf, sizeof(buf));
-            roundRect(kSliderX, y + 10, kSliderW, 4, 2, theme::background);
-            roundRect(kSliderX, y + 10, std::max(4.0f, kSliderW * v), 4, 2, theme::accent);
-            circle(kSliderX + kSliderW * v, y + 12, 5, sel ? theme::text : theme::textDim);
-            text(buf, 308, y + 5, 0.42f, theme::text, Align::Right);
+            roundRect(kSliderX, y + 8, kSliderW, 4, 2, theme::background);
+            roundRect(kSliderX, y + 8, std::max(4.0f, kSliderW * v), 4, 2, theme::accent);
+            circle(kSliderX + kSliderW * v, y + 10, 5, sel ? theme::text : theme::textDim);
+            text(buf, 308, y + 3, 0.42f, theme::text, Align::Right);
             break;
         }
         case Kind::Toggle: {
             bool on = toggleValue(s, i);
-            roundRect(270, y + 5, 36, 14, 7, on ? theme::accent : theme::background);
-            circle(on ? 299 : 277, y + 12, 5, theme::text);
+            roundRect(270, y + 3, 36, 14, 7, on ? theme::accent : theme::background);
+            circle(on ? 299 : 277, y + 10, 5, theme::text);
             break;
         }
         case Kind::Action: break;

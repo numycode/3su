@@ -85,6 +85,7 @@ private:
     void finish(AppContext& ctx);
     void skipIntro(AppContext& ctx);
     bool canSkip() const;
+    void playHitSounds();
 
     void drawPlayfield(AppContext& ctx);
     void drawHud(AppContext& ctx);
@@ -112,6 +113,8 @@ private:
     float shownHealth_ = 1.0f;
     int lastCombo_ = 0;
     double comboPulse_ = -1e9;
+    size_t soundedResults_ = 0; // results already given their hit sounds
+    int soundCombo_ = 0;
 };
 
 class SettingsScreen {

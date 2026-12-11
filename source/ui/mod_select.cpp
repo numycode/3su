@@ -2,6 +2,8 @@
 
 #include <cstdio>
 
+#include "sfx.hpp"
+
 namespace ui {
 namespace {
 
@@ -67,8 +69,11 @@ bool ModSelectOverlay::update(core::ModSet& mods, u32 down, u32 repeat, bool tou
     int n = tiles(t);
     if (down & (KEY_B | KEY_X | KEY_START)) {
         open_ = false;
+        platform::Sfx::get().play("menu-back");
         return true;
     }
+    int cursorBefore = cursor_;
+    uint32_t bitsBefore = mods.bits();
     if (repeat & kMenuRight) cursor_ = (cursor_ + 1) % n;
     if (repeat & kMenuLeft) cursor_ = (cursor_ + n - 1) % n;
     if (repeat & kMenuDown) {
@@ -96,6 +101,9 @@ bool ModSelectOverlay::update(core::ModSet& mods, u32 down, u32 repeat, bool tou
         if (tx >= kDoneX && tx <= kDoneX + kDoneW && ty >= kDoneY && ty <= kDoneY + kDoneH) open_ = false;
         if (tx >= kLeft && tx <= kLeft + 96 && ty >= kDoneY && ty <= kDoneY + kDoneH) mods = core::ModSet{};
     }
+    if (!open_) platform::Sfx::get().play("menu-back");
+    else if (mods.bits() != bitsBefore) platform::Sfx::get().play("menu-select");
+    else if (cursor_ != cursorBefore) platform::Sfx::get().play("menu-hover");
     return true;
 }
 
