@@ -112,6 +112,10 @@ void parseEvent(Beatmap& m, std::string_view line, std::vector<std::string_view>
     if (parts.size() < 3) return;
     std::string_view kind = trim(parts[0]);
     if ((kind == "0" || kind == "Background") && m.backgroundFile.empty()) m.backgroundFile = unquote(parts[2]);
+    if (kind == "2" || kind == "Break") {
+        BreakPeriod b{toDouble(parts[1]), toDouble(parts[2])};
+        if (b.end > b.start) m.breaks.push_back(b);
+    }
 }
 
 void parseTimingPoint(Beatmap& m, std::string_view line, std::vector<std::string_view>& parts) {
@@ -198,135 +202,208 @@ void parseHitObject(Beatmap& m, std::string_view line, std::vector<std::string_v
     m.objects.push_back(std::move(o));
 }
 
+// Slider.ApplyDefaultsToSelf + Slider.CreateNestedHitObjects + SliderEventGenerator.Generate.
 void computeSlider(const Beatmap& m, HitObject& o) {
     double beatLength = m.beatLengthAt(o.time);
     double sv = m.sliderVelocityAt(o.time);
-    double scoringDistance = 100.0 * m.sliderMultiplier * sv;
-    o.velocity = scoringDistance / beatLength;
+    // LegacyRulesetExtensions.GetPrecisionAdjustedBeatLength (osu!): SV as a clamped beat length multiplier.
+    double bpmMultiplier = std::clamp(static_cast<float>(100.0 / sv), 10.0f, 1000.0f) / 100.0;
+    o.velocity = 100.0 * m.sliderMultiplier / (beatLength * bpmMultiplier);
+    double scoringDistance = o.velocity * beatLength;
+    double tickDistanceMultiplier = m.formatVersion < 8 ? 1.0 / sv : 1.0;
+    double tickDistance = scoringDistance / m.sliderTickRate * tickDistanceMultiplier;
 
     buildSliderPath(o.curveType, o.controlPoints, o.pixelLength, o.path, o.pathLength);
     if (o.pixelLength <= 0.0 && !o.pathLength.empty()) o.pixelLength = o.pathLength.back();
-    double length = o.pathLength.empty() ? 0.0 : o.pathLength.back();
-    if (length <= 0.0 || o.velocity <= 0.0) {
-        o.spanDuration = 1.0;
-    } else {
-        o.spanDuration = length / o.velocity;
-    }
+    double distance = o.pathLength.empty() ? 0.0 : o.pathLength.back();
+    o.spanDuration = (distance > 0.0 && o.velocity > 0.0) ? distance / o.velocity : 1.0;
     o.endTime = o.time + o.spanDuration * o.slides;
 
-    // Repeats.
-    o.repeatTimes.clear();
-    for (int s = 1; s < o.slides; ++s) o.repeatTimes.push_back(o.time + o.spanDuration * s);
-
-    // Ticks.
     o.ticks.clear();
-    double tickDistance = scoringDistance / std::max(0.01, m.sliderTickRate);
-    if (m.formatVersion < 8 && sv > 0.0) tickDistance /= sv;
+    o.repeatTimes.clear();
+    o.nested.clear();
+
+    const double maxLength = 100000.0;
+    double length = std::min(maxLength, distance);
+    if (!std::isfinite(tickDistance)) tickDistance = 0.0;
+    tickDistance = std::clamp(tickDistance, 0.0, length);
     double minDistanceFromEnd = o.velocity * 10.0;
-    if (tickDistance > 0.0 && length > 0.0 && length / tickDistance < 1000.0) {
-        for (int s = 0; s < o.slides; ++s) {
-            double spanStart = o.time + o.spanDuration * s;
-            bool reversed = (s & 1) != 0;
-            std::vector<SliderTick> spanTicks;
-            for (double d = tickDistance; d < length - minDistanceFromEnd; d += tickDistance) {
-                double p = d / length;
-                SliderTick t;
-                t.progress = static_cast<float>(p);
-                t.time = spanStart + (reversed ? (1.0 - p) : p) * o.spanDuration;
-                t.span = s;
-                spanTicks.push_back(t);
+
+    for (int span = 0; span < o.slides; ++span) {
+        double spanStartTime = o.time + span * o.spanDuration;
+        bool reversed = span % 2 == 1;
+        if (tickDistance != 0.0) {
+            std::vector<SliderNested> ticks;
+            for (double d = tickDistance; d <= length; d += tickDistance) {
+                if (d >= length - minDistanceFromEnd) break;
+                double pathProgress = d / length;
+                double timeProgress = reversed ? 1.0 - pathProgress : pathProgress;
+                ticks.push_back({SliderNested::Kind::Tick, spanStartTime + timeProgress * o.spanDuration,
+                                 static_cast<float>(pathProgress), span});
+                if (ticks.size() > 4096) break; // guard against pathological maps
             }
-            if (reversed) std::reverse(spanTicks.begin(), spanTicks.end());
-            o.ticks.insert(o.ticks.end(), spanTicks.begin(), spanTicks.end());
+            if (reversed) std::reverse(ticks.begin(), ticks.end());
+            for (const auto& t : ticks) {
+                o.nested.push_back(t);
+                o.ticks.push_back({t.time, t.progress, t.span});
+            }
+        }
+        if (span < o.slides - 1) {
+            double t = spanStartTime + o.spanDuration;
+            o.nested.push_back({SliderNested::Kind::Repeat, t, static_cast<float>((span + 1) % 2), span});
+            o.repeatTimes.push_back(t);
+        }
+    }
+    o.nested.push_back({SliderNested::Kind::Tail, o.endTime, static_cast<float>(o.slides % 2), o.slides - 1});
+}
+
+// OsuBeatmapProcessor.applyStacking (beatmap version >= 6).
+void applyStacking(Beatmap& m, std::vector<HitObject>& objs, int startIndex, int endIndex, double preempt) {
+    const float stackDistance = 3.0f;
+    const float stackThreshold = static_cast<float>(static_cast<int>(preempt) * m.stackLeniency);
+    auto endTimeOf = [](const HitObject& o) { return o.endTime; };
+    auto rawEnd = [](const HitObject& o) { return o.type == ObjectType::Slider ? o.endPos() : o.rawPos; };
+    const int count = static_cast<int>(objs.size());
+
+    int extendedEndIndex = endIndex;
+    if (endIndex < count - 1) {
+        for (int i = endIndex; i >= startIndex; --i) {
+            int stackBaseIndex = i;
+            for (int n = stackBaseIndex + 1; n < count; ++n) {
+                HitObject& stackBase = objs[stackBaseIndex];
+                if (stackBase.type == ObjectType::Spinner) break;
+                HitObject& objectN = objs[n];
+                if (objectN.type == ObjectType::Spinner) continue;
+                if (objectN.time - endTimeOf(stackBase) > stackThreshold) break;
+                if (distance(stackBase.rawPos, objectN.rawPos) < stackDistance ||
+                    (stackBase.type == ObjectType::Slider && distance(rawEnd(stackBase), objectN.rawPos) < stackDistance)) {
+                    stackBaseIndex = n;
+                    objectN.stackHeight = 0;
+                }
+            }
+            if (stackBaseIndex > extendedEndIndex) {
+                extendedEndIndex = stackBaseIndex;
+                if (extendedEndIndex == count - 1) break;
+            }
         }
     }
 
-    // Legacy behaviour: the tail is judged up to 36 ms before the real end.
-    double duration = o.endTime - o.time;
-    o.tailJudgeTime = std::max(o.time + duration / 2.0, o.endTime - 36.0);
-}
-
-// Classic stacking: objects that sit on top of each other within the
-// stack threshold get shifted up-left so they stay readable.
-void applyStacking(Beatmap& m) {
-    if (m.objects.empty()) return;
-    DifficultyAttributes d = computeDifficulty(m);
-    const double stackThreshold = d.preempt * m.stackLeniency;
-    const float stackDistance = 3.0f;
-    auto& objs = m.objects;
-
-    for (auto& o : objs) o.stackHeight = 0;
-
-    for (int i = static_cast<int>(objs.size()) - 1; i > 0; --i) {
+    int extendedStartIndex = startIndex;
+    for (int i = extendedEndIndex; i > startIndex; --i) {
         int n = i;
         HitObject* objectI = &objs[i];
         if (objectI->stackHeight != 0 || objectI->type == ObjectType::Spinner) continue;
 
         if (objectI->type == ObjectType::Circle) {
             while (--n >= 0) {
-                HitObject* objectN = &objs[n];
-                if (objectN->type == ObjectType::Spinner) continue;
-                if (objectI->time - objectN->endTime > stackThreshold) break;
-
-                Vec2 nEnd = objectN->type == ObjectType::Slider ? objectN->endPos() : objectN->rawPos;
-                if (objectN->type == ObjectType::Slider && distance(nEnd, objectI->rawPos) < stackDistance) {
-                    int offset = objectI->stackHeight - objectN->stackHeight + 1;
+                HitObject& objectN = objs[n];
+                if (objectN.type == ObjectType::Spinner) continue;
+                if (static_cast<int>(objectI->time) - static_cast<int>(endTimeOf(objectN)) > stackThreshold) break;
+                if (n < extendedStartIndex) {
+                    objectN.stackHeight = 0;
+                    extendedStartIndex = n;
+                }
+                if (objectN.type == ObjectType::Slider && distance(rawEnd(objectN), objectI->rawPos) < stackDistance) {
+                    int offset = objectI->stackHeight - objectN.stackHeight + 1;
                     for (int j = n + 1; j <= i; ++j) {
-                        if (distance(nEnd, objs[j].rawPos) < stackDistance) objs[j].stackHeight -= offset;
+                        if (distance(rawEnd(objectN), objs[j].rawPos) < stackDistance) objs[j].stackHeight -= offset;
                     }
                     break;
                 }
-                if (distance(objectN->rawPos, objectI->rawPos) < stackDistance) {
-                    objectN->stackHeight = objectI->stackHeight + 1;
-                    objectI = objectN;
+                if (distance(objectN.rawPos, objectI->rawPos) < stackDistance) {
+                    objectN.stackHeight = objectI->stackHeight + 1;
+                    objectI = &objectN;
                 }
             }
         } else if (objectI->type == ObjectType::Slider) {
-            while (--n >= 0) {
-                HitObject* objectN = &objs[n];
-                if (objectN->type == ObjectType::Spinner) continue;
-                if (objectI->time - objectN->time > stackThreshold) break;
-                Vec2 nEnd = objectN->type == ObjectType::Slider ? objectN->endPos() : objectN->rawPos;
-                if (distance(nEnd, objectI->rawPos) < stackDistance) {
-                    objectN->stackHeight = objectI->stackHeight + 1;
-                    objectI = objectN;
+            while (--n >= startIndex) {
+                HitObject& objectN = objs[n];
+                if (objectN.type == ObjectType::Spinner) continue;
+                if (objectI->time - objectN.time > stackThreshold) break;
+                if (distance(rawEnd(objectN), objectI->rawPos) < stackDistance) {
+                    objectN.stackHeight = objectI->stackHeight + 1;
+                    objectI = &objectN;
                 }
             }
         }
     }
+}
 
-    const float offsetPerStack = static_cast<float>(d.radius) * -0.1f;
-    for (auto& o : objs) {
-        if (o.stackHeight == 0) continue;
+// OsuBeatmapProcessor.applyStackingOld (beatmap version < 6).
+void applyStackingOld(Beatmap& m, std::vector<HitObject>& objs, double preempt) {
+    const float stackDistance = 3.0f;
+    const float stackThreshold = static_cast<float>(static_cast<int>(preempt) * m.stackLeniency);
+    for (size_t i = 0; i < objs.size(); ++i) {
+        HitObject& curr = objs[i];
+        if (curr.stackHeight != 0 && curr.type != ObjectType::Slider) continue;
+        double startTime = curr.endTime;
+        int sliderStack = 0;
+        for (size_t j = i + 1; j < objs.size(); ++j) {
+            if (objs[j].time - stackThreshold > startTime) break;
+            Vec2 position2 = curr.type == ObjectType::Slider && !curr.path.empty() ? curr.path.back() : curr.rawPos;
+            if (distance(objs[j].rawPos, curr.rawPos) < stackDistance) {
+                curr.stackHeight++;
+                startTime = objs[j].time;
+            } else if (distance(objs[j].rawPos, position2) < stackDistance) {
+                sliderStack++;
+                objs[j].stackHeight -= sliderStack;
+                startTime = objs[j].time;
+            }
+        }
+    }
+}
+
+void applyStacking(Beatmap& m) {
+    if (m.objects.empty()) return;
+    DifficultyAttributes d = computeDifficulty(m);
+    for (auto& o : m.objects) o.stackHeight = 0;
+    if (m.formatVersion >= 6)
+        applyStacking(m, m.objects, 0, static_cast<int>(m.objects.size()) - 1, d.preempt);
+    else
+        applyStackingOld(m, m.objects, d.preempt);
+
+    // OsuHitObject.StackOffset: StackHeight * Scale * -6.4 (spinners never move).
+    const float offsetPerStack = d.scale * -6.4f;
+    for (auto& o : m.objects) {
+        if (o.stackHeight == 0 || o.type == ObjectType::Spinner) continue;
         Vec2 offset{offsetPerStack * o.stackHeight, offsetPerStack * o.stackHeight};
         o.pos = o.rawPos + offset;
         for (auto& p : o.path) p += offset;
     }
 }
 
+// OsuHitObject.UpdateComboInformation.
 void assignCombos(Beatmap& m) {
-    int comboIndex = 0;
-    int number = 0;
-    bool forceNew = true;
-    for (size_t i = 0; i < m.objects.size(); ++i) {
-        HitObject& o = m.objects[i];
-        if (o.type == ObjectType::Spinner) {
-            forceNew = true; // the object after a spinner always starts a new combo
-            o.comboIndex = comboIndex;
-            o.comboNumber = 0;
-            continue;
+    HitObject* last = nullptr;
+    int comboIndex = 0;       // ComboIndex
+    int indexWithOffsets = 0; // ComboIndexWithOffsets
+    int inCurrentCombo = 0;   // IndexInCurrentCombo
+    for (auto& o : m.objects) {
+        int index = last ? comboIndex : 0;
+        int withOffsets = last ? indexWithOffsets : 0;
+        int inCombo = last ? inCurrentCombo + 1 : 0;
+        if (o.type != ObjectType::Spinner && (o.newCombo || !last || last->type == ObjectType::Spinner)) {
+            inCombo = 0;
+            index++;
+            withOffsets += o.comboSkip + 1;
+            if (last) last->lastInCombo = true;
         }
-        if (i == 0) {
-            number = 1;
-        } else if (o.newCombo || forceNew) {
-            comboIndex += 1 + o.comboSkip;
-            number = 1;
-        } else {
-            ++number;
-        }
-        forceNew = false;
-        o.comboIndex = comboIndex;
-        o.comboNumber = number;
+        comboIndex = index;
+        indexWithOffsets = withOffsets;
+        inCurrentCombo = inCombo;
+        o.lastInCombo = false;
+        o.comboIndex = std::max(0, withOffsets - 1);
+        o.comboNumber = o.type == ObjectType::Spinner ? 0 : inCombo + 1;
+        last = &o;
+    }
+}
+
+void computeSpinners(Beatmap& m) {
+    DifficultyAttributes d = computeDifficulty(m);
+    for (auto& o : m.objects) {
+        if (o.type != ObjectType::Spinner) continue;
+        o.spinsRequired = spinsRequired(d, o.endTime - o.time);
+        o.maximumBonusSpins = maximumBonusSpins(d, o.endTime - o.time);
     }
 }
 
@@ -471,6 +548,7 @@ bool parseBeatmap(const std::string& text, Beatmap& m, std::string* error, const
         if (o.type == ObjectType::Slider) computeSlider(m, o);
     }
     assignCombos(m);
+    computeSpinners(m);
     applyStacking(m);
 
     if (m.comboColors.empty()) m.comboColors = defaultComboColors();

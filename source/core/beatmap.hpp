@@ -2,6 +2,14 @@
 
 // Beatmap model and .osu (standard mode) parser.
 // Portable: no 3DS headers, so it builds and is unit tested on the host.
+//
+// Post-processing (combo information, slider events, stacking) is ported from
+// osu!lazer (ppy/osu, MIT licence, commit 5d35787b):
+//   osu.Game.Rulesets.Osu/Objects/OsuHitObject.cs        (UpdateComboInformation)
+//   osu.Game.Rulesets.Osu/Objects/Slider.cs              (velocity, tick distance, nested objects)
+//   osu.Game/Rulesets/Objects/SliderEventGenerator.cs    (ticks, repeats, tail)
+//   osu.Game.Rulesets.Osu/Beatmaps/OsuBeatmapProcessor.cs (stacking)
+// See THIRD_PARTY_NOTICES.md.
 
 #include <cstdint>
 #include <string>
@@ -39,6 +47,20 @@ struct SliderTick {
     int span = 0;
 };
 
+// A slider's nested objects after the head, in judgement order.
+struct SliderNested {
+    enum class Kind : uint8_t { Tick, Repeat, Tail };
+    Kind kind = Kind::Tick;
+    double time = 0.0;
+    float progress = 0.0f; // path progress (0..1)
+    int span = 0;
+};
+
+struct BreakPeriod {
+    double start = 0.0;
+    double end = 0.0;
+};
+
 struct HitObject {
     ObjectType type = ObjectType::Circle;
     double time = 0.0;
@@ -50,8 +72,9 @@ struct HitObject {
     int hitSound = 0;
 
     // Derived during post-processing.
-    int comboIndex = 0;  // index into the combo colour list
+    int comboIndex = 0;  // index into the combo colour list (combo index with offsets, 0-based)
     int comboNumber = 1; // number drawn on the circle
+    bool lastInCombo = false;
     int stackHeight = 0;
 
     // Slider data.
@@ -65,7 +88,11 @@ struct HitObject {
     std::vector<float> pathLength;    // cumulative length per path point
     std::vector<SliderTick> ticks;    // ticks for every span
     std::vector<double> repeatTimes;  // time of each reverse point
-    double tailJudgeTime = 0.0;       // legacy "last tick" time (end judged slightly early)
+    std::vector<SliderNested> nested; // ticks, repeats and tail in judgement order
+
+    // Spinner data.
+    int spinsRequired = 1;
+    int maximumBonusSpins = 0;
 
     Vec2 endPos() const;
     int spanCount() const { return slides; }
@@ -96,6 +123,7 @@ struct Beatmap {
 
     // [Events]
     std::string backgroundFile;
+    std::vector<BreakPeriod> breaks;
 
     std::vector<TimingPoint> timingPoints;
     std::vector<HitObject> objects;

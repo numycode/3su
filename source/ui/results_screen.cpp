@@ -15,7 +15,8 @@ Rgba rankColor(core::Rank r) {
     case core::Rank::A: return theme::ok;
     case core::Rank::B: return theme::great;
     case core::Rank::C: return Rgba::hex(0xb58cff);
-    default: return theme::miss;
+    case core::Rank::D: return theme::miss;
+    default: return theme::textDim;
     }
 }
 
@@ -49,7 +50,7 @@ void ResultsScreen::draw(AppContext& ctx) {
              theme::textDim);
     }
 
-    core::Rank rank = r.failed ? core::Rank::D : s.rank();
+    core::Rank rank = r.failed ? core::Rank::F : s.rank();
     Rgba rc = rankColor(rank);
     circle(90, 136, 62, rc.withAlpha(0.18f));
     ring(90, 136, 62, 5, rc, 48);
@@ -57,7 +58,7 @@ void ResultsScreen::draw(AppContext& ctx) {
 
     text(formatScore(s.score), 380, 66, 1.15f, theme::text, Align::Right);
     text("accuracy", 180, 116, 0.45f, theme::textDim);
-    text(formatPercent(s.accuracy()), 380, 110, 0.7f, theme::text, Align::Right);
+    text(formatPercent(s.accuracy), 380, 110, 0.7f, theme::text, Align::Right);
     text("max combo", 180, 146, 0.45f, theme::textDim);
     char buf[64];
     std::snprintf(buf, sizeof(buf), "%dx / %dx", s.maxCombo, r.maxComboPossible);
@@ -111,8 +112,9 @@ void ResultsScreen::draw(AppContext& ctx) {
     text("unstable rate", 24, 140, 0.45f, theme::textDim);
     std::snprintf(buf, sizeof(buf), "%.1f", std::sqrt(var) * 10.0);
     text(buf, 296, 138, 0.5f, theme::text, Align::Right);
-    text("slider ticks", 24, 160, 0.45f, theme::textDim);
-    std::snprintf(buf, sizeof(buf), "%d / %d", s.sliderTicksHit, s.sliderTicksHit + s.sliderTicksMissed);
+    text("slider ticks / ends", 24, 160, 0.45f, theme::textDim);
+    std::snprintf(buf, sizeof(buf), "%d/%d  %d/%d", s.largeTickHit, s.largeTickHit + s.largeTickMiss, s.sliderTailHit,
+                  s.sliderTailHit + s.sliderTailMiss);
     text(buf, 296, 158, 0.5f, theme::text, Align::Right);
 
     roundRect(12, kButtonY, 144, 36, 10, theme::surfaceHigh);

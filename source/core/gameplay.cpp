@@ -7,12 +7,50 @@
 
 namespace core {
 namespace {
+
 constexpr float kPi = 3.14159265358979f;
-constexpr float kTwoPi = 2.0f * kPi;
 const Vec2 kSpinnerCenter{kPlayfieldWidth / 2.0f, kPlayfieldHeight / 2.0f};
+
+bool isCircleLike(const HitObject& o) { return o.type != ObjectType::Spinner; }
+
+JudgedKind nestedKind(SliderNested::Kind k) {
+    switch (k) {
+    case SliderNested::Kind::Tick: return JudgedKind::SliderTick;
+    case SliderNested::Kind::Repeat: return JudgedKind::SliderRepeat;
+    default: return JudgedKind::SliderTail;
+    }
+}
+
+// HitWindows.ResultFor for OsuHitWindows.
+HitResult resultFor(const DifficultyAttributes& d, double offset) {
+    double a = std::fabs(offset);
+    if (a <= d.window300) return HitResult::Great;
+    if (a <= d.window100) return HitResult::Ok;
+    if (a <= d.window50) return HitResult::Meh;
+    if (a <= d.missWindow) return HitResult::Miss;
+    return HitResult::None;
+}
+
 } // namespace
 
-float ObjectState::rotations() const { return std::fabs(spinTotal) / kTwoPi; }
+// ---- SpinnerSpinHistory -----------------------------------------------------
+
+void SpinHistory::reportDelta(double, float delta) {
+    // Rewind support from lazer is not needed: time only moves forward here.
+    if (delta == 0.0f) return;
+    totalAccumulatedRotation_ += delta;
+    float current = totalAccumulatedRotation_ - totalAccumulatedRotationAtLastCompletion_;
+    currentSpinMaxRotation_ = std::max(currentSpinMaxRotation_, std::fabs(current));
+    while (currentSpinMaxRotation_ >= 360.0f) {
+        int direction = current > 0 ? 1 : (current < 0 ? -1 : 0);
+        ++completedSpins_;
+        totalAccumulatedRotationAtLastCompletion_ += static_cast<float>(direction) * 360.0f;
+        current = totalAccumulatedRotation_ - totalAccumulatedRotationAtLastCompletion_;
+        currentSpinMaxRotation_ = std::fabs(current);
+    }
+}
+
+// ---- Path helpers -----------------------------------------------------------
 
 float sliderPathProgress(const HitObject& o, double time) {
     if (o.spanDuration <= 0.0) return 0.0f;
@@ -32,65 +70,94 @@ Vec2 sliderBallPosition(const HitObject& o, double time) {
 int maxComboOf(const Beatmap& map) {
     int combo = 0;
     for (const auto& o : map.objects) {
-        if (o.type == ObjectType::Slider)
-            combo += 2 + static_cast<int>(o.ticks.size()) + static_cast<int>(o.repeatTimes.size());
-        else
-            combo += 1;
+        if (o.type == ObjectType::Slider) combo += 1 + static_cast<int>(o.nested.size());
+        else combo += 1;
     }
     return combo;
 }
+
+std::vector<JudgementResult> simulatePerfectPlay(const Beatmap& map) {
+    std::vector<JudgementResult> out;
+    for (size_t i = 0; i < map.objects.size(); ++i) {
+        const HitObject& o = map.objects[i];
+        auto push = [&](JudgedKind kind, double time, bool top) {
+            JudgementResult r;
+            r.kind = kind;
+            r.type = maxResultFor(kind);
+            r.objectIndex = static_cast<int>(i);
+            r.time = time;
+            r.newCombo = top && o.newCombo;
+            r.lastInCombo = top && o.lastInCombo;
+            out.push_back(r);
+        };
+        switch (o.type) {
+        case ObjectType::Circle: push(JudgedKind::Circle, o.time, true); break;
+        case ObjectType::Slider:
+            push(JudgedKind::SliderHead, o.time, false);
+            for (const auto& n : o.nested) push(nestedKind(n.kind), n.time, false);
+            push(JudgedKind::Slider, o.endTime, true);
+            break;
+        case ObjectType::Spinner: {
+            int total = o.maximumBonusSpins + o.spinsRequired + kBonusSpinsGap;
+            for (int k = 0; k < total; ++k) {
+                double t = o.time + static_cast<float>(k + 1) / static_cast<float>(total) * (o.endTime - o.time);
+                push(k < o.spinsRequired + kBonusSpinsGap ? JudgedKind::SpinnerTick : JudgedKind::SpinnerBonusTick, t, false);
+            }
+            push(JudgedKind::Spinner, o.endTime, true);
+            break;
+        }
+        }
+    }
+    return out;
+}
+
+// ---- Gameplay -----------------------------------------------------------------
 
 void Gameplay::load(const Beatmap& map, const GameplayOptions& options) {
     map_ = &map;
     diff_ = computeDifficulty(map);
     states_.assign(map.objects.size(), ObjectState{});
-    for (size_t i = 0; i < map.objects.size(); ++i) {
-        const HitObject& o = map.objects[i];
-        if (o.type == ObjectType::Slider)
-            states_[i].partsTotal = 2 + static_cast<int>(o.ticks.size()) + static_cast<int>(o.repeatTimes.size());
-    }
     hitEvents_.clear();
-    score_.reset(static_cast<int>(map.objects.size()), maxComboOf(map), map.hpDrainRate);
-    score_.setNoFail(options.noFail);
+    results_.clear();
+    state_ = ScoreState{};
+    noFail_ = options.noFail;
+    std::vector<JudgementResult> perfect = simulatePerfectPlay(map);
+    score_.reset(perfect);
+    health_.reset(map, perfect);
     firstActive_ = 0;
     time_ = -1e9;
+    started_ = false;
     penDown_ = false;
-    buttonsDown_ = 0;
-    finished_ = false;
-}
-
-float Gameplay::followRadius(bool wasTracking) const {
-    return static_cast<float>(diff_.radius) * (wasTracking ? 2.4f : 1.0f);
+    finished_ = map.objects.empty();
 }
 
 void Gameplay::handle(const GameInput& in) {
     if (!map_ || finished_) return;
     advanceTo(in.time);
+    double t = time_;
     switch (in.kind) {
     case GameInput::Kind::PenDown:
         penDown_ = true;
         penPos_ = in.pos;
-        tryHit(in.time);
+        // 3su: a new touch starts a fresh spinner angle, so lifting and
+        // touching elsewhere does not count as rotation.
+        for (size_t i = firstActive_; i < states_.size(); ++i) states_[i].hasAngle = false;
+        tryHit(t);
         break;
     case GameInput::Kind::PenMove:
-        if (penDown_) {
-            penPos_ = in.pos;
-            spin(in.time, in.pos);
-        }
+        if (penDown_) penPos_ = in.pos;
         break;
     case GameInput::Kind::PenUp:
         penDown_ = false;
-        for (auto& s : states_) s.hasAngle = false;
         break;
     case GameInput::Kind::ButtonDown:
-        // A button press while the stylus touches the screen counts as an extra click.
-        ++buttonsDown_;
-        if (penDown_) tryHit(in.time);
+        // 3su: a button press while the stylus touches counts as another click.
+        if (penDown_) tryHit(t);
         break;
     case GameInput::Kind::ButtonUp:
-        buttonsDown_ = std::max(0, buttonsDown_ - 1);
         break;
     }
+    step(t);
 }
 
 void Gameplay::update(double t) {
@@ -99,156 +166,277 @@ void Gameplay::update(double t) {
 }
 
 void Gameplay::advanceTo(double t) {
-    if (t < time_) t = time_;
-    time_ = t;
+    if (!started_) {
+        // Start stepping before the first object appears, so a single big
+        // update() still walks through every judgement.
+        double first = map_->objects.empty() ? t : map_->objects.front().time - diff_.preempt - kStepMs;
+        time_ = std::min(t, first);
+        started_ = true;
+    }
+    while (time_ + kStepMs < t && !finished_) step(time_ + kStepMs);
+    if (t > time_ && !finished_) step(t);
+}
+
+void Gameplay::step(double t) {
+    double previous = time_;
+    time_ = std::max(time_, t);
+    health_.drain(previous, time_, state_);
+    if (noFail_) state_.failed = false;
+
     const auto& objs = map_->objects;
     for (size_t i = firstActive_; i < objs.size(); ++i) {
-        if (objs[i].time - diff_.preempt > t) break;
-        processObject(i, t);
+        if (objs[i].time - diff_.preempt > time_) break;
+        processObject(i, time_);
     }
-    while (firstActive_ < objs.size() && states_[firstActive_].result != Judgement::None) ++firstActive_;
-    if (firstActive_ >= objs.size() || score_.state().failed) finished_ = true;
+    while (firstActive_ < objs.size() && states_[firstActive_].finished) ++firstActive_;
+    if (firstActive_ >= objs.size() || state_.failed) finished_ = true;
 }
 
-void Gameplay::judge(size_t index, Judgement j, double t, Vec2 pos, double offset, bool affectsCombo) {
+void Gameplay::applyResult(size_t index, JudgedKind kind, HitResult type, double t, double offset, Vec2 pos) {
+    const HitObject& o = map_->objects[index];
+    JudgementResult r;
+    r.kind = kind;
+    r.type = type;
+    r.objectIndex = static_cast<int>(index);
+    r.time = t;
+    r.offset = offset;
+    r.pos = pos;
+    bool top = kind == JudgedKind::Circle || kind == JudgedKind::Slider || kind == JudgedKind::Spinner;
+    r.newCombo = top && o.newCombo;
+    r.lastInCombo = top && o.lastInCombo;
+
+    // Player applies results to the health processor, then the score processor;
+    // the result that causes a fail still counts.
+    bool failedBefore = state_.failed;
+    score_.apply(r, state_);
+    state_.failed = failedBefore;
+    health_.apply(r, state_);
+    if (noFail_) state_.failed = false;
+    results_.push_back(r);
+
+    Judgement j = toJudgement(type);
+    if (j != Judgement::None)
+        hitEvents_.push_back(HitEvent{t, pos, j, static_cast<int>(index), offset, false});
+}
+
+void Gameplay::finishObject(size_t index, double t) {
     ObjectState& s = states_[index];
-    if (s.result != Judgement::None) return;
-    s.result = j;
+    s.finished = true;
     s.judgedAt = t;
-    score_.applyJudgement(j, affectsCombo);
-    hitEvents_.push_back(HitEvent{t, pos, j, static_cast<int>(index), offset});
 }
 
-bool Gameplay::sliderTracked(const HitObject& o, ObjectState& s, double t) {
-    bool tracked = false;
-    if (penDown_ && t >= o.time) {
-        Vec2 ball = sliderBallPosition(o, t);
-        tracked = distance(ball, penPos_) <= followRadius(s.tracking);
-    }
-    s.tracking = tracked;
-    return tracked;
+bool Gameplay::inFollowArea(const HitObject& o, double t, bool expanded) const {
+    if (!penDown_) return false;
+    double radius = diff_.radius * (expanded ? kFollowAreaScale : 1.0);
+    double duration = o.endTime - o.time;
+    double progress = duration > 0 ? std::clamp((t - o.time) / duration, 0.0, 1.0) : 0.0;
+    Vec2 follow = sliderBallPosition(o, o.time + progress * duration);
+    return distanceSq(follow, penPos_) <= radius * radius;
+}
+
+void Gameplay::updateTracking(size_t index, double t, bool validPosition) {
+    const HitObject& o = map_->objects[index];
+    ObjectState& s = states_[index];
+    s.tracking = (!s.finished || t <= o.endTime) && validPosition && penDown_;
+}
+
+void Gameplay::judgeSliderNested(size_t index, size_t nestedIndex, bool hit, double t) {
+    const HitObject& o = map_->objects[index];
+    const SliderNested& n = o.nested[nestedIndex];
+    JudgedKind kind = nestedKind(n.kind);
+    HitResult type = hit ? maxResultFor(kind) : minResultFor(kind);
+    Vec2 pos = pathPositionAt(o.path, o.pathLength, n.progress);
+    applyResult(index, kind, type, t, t - n.time, pos);
 }
 
 void Gameplay::processObject(size_t i, double t) {
     const HitObject& o = map_->objects[i];
     ObjectState& s = states_[i];
-    if (s.result != Judgement::None) return;
-
+    if (s.finished) return;
     switch (o.type) {
     case ObjectType::Circle:
-        if (t > o.time + diff_.window50) judge(i, Judgement::Miss, o.time + diff_.window50, o.pos, 0.0, true);
-        break;
-
-    case ObjectType::Slider: {
-        if (!s.headJudged && t > o.time + diff_.window50) {
+        // DrawableHitCircle.CheckForResult: miss once it can no longer be hit.
+        if (t - o.time > diff_.window50) {
             s.headJudged = true;
-            s.headHit = false;
-            s.headTime = o.time + diff_.window50;
-            score_.applySliderPart(false, false);
-        }
-        // Ticks and repeats, in time order.
-        while (true) {
-            double tickTime = s.nextTick < o.ticks.size() ? o.ticks[s.nextTick].time : 1e18;
-            double repTime = s.nextRepeat < o.repeatTimes.size() ? o.repeatTimes[s.nextRepeat] : 1e18;
-            double next = std::min(tickTime, repTime);
-            if (next > t) break;
-            bool hit = sliderTracked(o, s, next);
-            if (hit) ++s.partsHit;
-            score_.applySliderPart(hit, false);
-            if (tickTime <= repTime) ++s.nextTick;
-            else ++s.nextRepeat;
-        }
-        if (!s.tailDone && t >= o.tailJudgeTime) {
-            s.tailDone = true;
-            bool hit = sliderTracked(o, s, o.tailJudgeTime);
-            if (hit) ++s.partsHit;
-            score_.applySliderPart(hit, true);
-        }
-        if (t >= o.time) sliderTracked(o, s, t);
-        if (t >= o.endTime && s.tailDone) {
-            int total = std::max(1, s.partsTotal);
-            int hit = s.partsHit + (s.headHit ? 1 : 0);
-            Judgement j = Judgement::Miss;
-            if (hit == total) j = Judgement::Great;
-            else if (hit * 2 >= total) j = Judgement::Ok;
-            else if (hit > 0) j = Judgement::Meh;
-            s.tracking = false;
-            judge(i, j, o.endTime, o.endPos(), 0.0, false);
-        }
-        break;
-    }
-
-    case ObjectType::Spinner:
-        if (t >= o.endTime) {
-            double seconds = (o.endTime - o.time) / 1000.0;
-            double required = std::max(1.0, seconds * diff_.spinnerRps);
-            double ratio = s.rotations() / required;
-            Judgement j = Judgement::Miss;
-            if (ratio >= 1.0) j = Judgement::Great;
-            else if (ratio >= 0.75) j = Judgement::Ok;
-            else if (ratio >= 0.5) j = Judgement::Meh;
-            judge(i, j, o.endTime, o.pos, 0.0, true);
-        }
-        break;
-    }
-}
-
-void Gameplay::tryHit(double t) {
-    const auto& objs = map_->objects;
-    // Only the earliest object with an unjudged head can be hit (note lock).
-    for (size_t i = firstActive_; i < objs.size(); ++i) {
-        const HitObject& o = objs[i];
-        ObjectState& s = states_[i];
-        if (o.type == ObjectType::Spinner) continue;
-        bool pending = o.type == ObjectType::Circle ? s.result == Judgement::None : !s.headJudged;
-        if (!pending) continue;
-
-        double offset = t - o.time;
-        if (offset < -diff_.missWindow) return; // too early to matter
-        if (distance(penPos_, o.pos) > diff_.radius) return;
-
-        double a = std::fabs(offset);
-        Judgement j = Judgement::Miss;
-        if (a <= diff_.window300) j = Judgement::Great;
-        else if (a <= diff_.window100) j = Judgement::Ok;
-        else if (a <= diff_.window50) j = Judgement::Meh;
-
-        if (o.type == ObjectType::Circle) {
-            judge(i, j, t, o.pos, offset, true);
-        } else {
-            s.headJudged = true;
-            s.headHit = j != Judgement::Miss;
             s.headTime = t;
-            score_.applySliderPart(s.headHit, false);
-            if (s.headHit) s.tracking = true;
+            s.result = Judgement::Miss;
+            applyResult(i, JudgedKind::Circle, HitResult::Miss, t, t - o.time, o.pos);
+            finishObject(i, t);
         }
-        return;
+        break;
+    case ObjectType::Slider: processSlider(i, t); break;
+    case ObjectType::Spinner: processSpinner(i, t); break;
     }
 }
 
-void Gameplay::spin(double t, Vec2 pos) {
-    const auto& objs = map_->objects;
-    for (size_t i = firstActive_; i < objs.size(); ++i) {
-        const HitObject& o = objs[i];
-        if (o.time > t) break;
-        if (o.type != ObjectType::Spinner || states_[i].result != Judgement::None) continue;
-        ObjectState& s = states_[i];
-        Vec2 d = pos - kSpinnerCenter;
-        if (d.lengthSq() < 8.0f * 8.0f) {
-            s.hasAngle = false; // too close to the centre to get a stable angle
-            continue;
+void Gameplay::processSlider(size_t i, double t) {
+    const HitObject& o = map_->objects[i];
+    ObjectState& s = states_[i];
+
+    if (!s.headJudged && t - o.time > diff_.window50) {
+        s.headJudged = true;
+        s.headHit = false;
+        s.headTime = t;
+        s.result = Judgement::Miss;
+        applyResult(i, JudgedKind::SliderHead, HitResult::Miss, t, t - o.time, o.pos);
+    }
+
+    // SliderInputManager.Update.
+    updateTracking(i, t, inFollowArea(o, t, s.tracking));
+
+    // SliderInputManager.TryJudgeNestedObject, in nested order.
+    while (s.headJudged && s.nextNested < o.nested.size()) {
+        const SliderNested& n = o.nested[s.nextNested];
+        double offset = t - n.time;
+        if (n.kind == SliderNested::Kind::Tail) {
+            if (offset < kTailLeniency) break;
+            if (s.tracking) judgeSliderNested(i, s.nextNested, true, t);
+            else if (offset >= 0) judgeSliderNested(i, s.nextNested, false, t);
+            else break;
+        } else {
+            if (offset < 0) break;
+            judgeSliderNested(i, s.nextNested, s.tracking, t);
         }
-        float angle = std::atan2(d.y, d.x);
-        if (s.hasAngle) {
-            float delta = angle - s.lastAngle;
-            while (delta > kPi) delta -= kTwoPi;
-            while (delta < -kPi) delta += kTwoPi;
-            s.spinTotal += delta;
+        ++s.nextNested;
+    }
+
+    if (s.nextNested >= o.nested.size() && s.headJudged) {
+        // DrawableSlider: the slider itself resolves once its tail has.
+        applyResult(i, JudgedKind::Slider, HitResult::IgnoreHit, t, 0.0, o.endPos());
+        s.tracking = false;
+        finishObject(i, t);
+    }
+}
+
+void Gameplay::processSpinner(size_t i, double t) {
+    const HitObject& o = map_->objects[i];
+    ObjectState& s = states_[i];
+    if (t < o.time) return;
+
+    // SpinnerRotationTracker.Update: rotation from the pointer angle around the centre.
+    bool spinnable = o.time <= t && o.endTime > t;
+    if (penDown_) {
+        Vec2 d = penPos_ - kSpinnerCenter;
+        float thisAngle = -std::atan2(d.x, d.y) * 180.0f / kPi;
+        float delta = s.hasAngle ? thisAngle - s.lastAngle : 0.0f;
+        if (delta > 180.0f) delta -= 360.0f;
+        if (delta < -180.0f) delta += 360.0f;
+        if (spinnable) {
+            s.spin.reportDelta(t, delta);
+            s.spinAngle += delta * kPi / 180.0f;
         }
-        s.lastAngle = angle;
+        s.lastAngle = thisAngle;
         s.hasAngle = true;
     }
+
+    // DrawableSpinner.updateBonusScore: one tick per completed spin.
+    const int totalTicks = o.maximumBonusSpins + o.spinsRequired + kBonusSpinsGap;
+    const int requiredForBonus = o.spinsRequired + kBonusSpinsGap;
+    while (s.ticksJudged < s.spin.completedSpins() && s.ticksJudged < totalTicks) {
+        JudgedKind kind = s.ticksJudged < requiredForBonus ? JudgedKind::SpinnerTick : JudgedKind::SpinnerBonusTick;
+        applyResult(i, kind, maxResultFor(kind), t, 0.0, o.pos);
+        ++s.ticksJudged;
+    }
+
+    if (t < o.endTime) return;
+
+    // DrawableSpinner.CheckForResult at the end time.
+    while (s.ticksJudged < totalTicks) {
+        JudgedKind kind = s.ticksJudged < requiredForBonus ? JudgedKind::SpinnerTick : JudgedKind::SpinnerBonusTick;
+        applyResult(i, kind, HitResult::IgnoreMiss, t, 0.0, o.pos);
+        ++s.ticksJudged;
+    }
+    double progress = o.spinsRequired == 0 ? 1.0 : s.spin.totalRotation() / 360.0 / o.spinsRequired;
+    progress = std::clamp(progress, 0.0, 1.0);
+    HitResult r = HitResult::Miss;
+    if (progress >= 1.0) r = HitResult::Great;
+    else if (progress > 0.9) r = HitResult::Ok;
+    else if (progress > 0.75) r = HitResult::Meh;
+    s.result = toJudgement(r);
+    applyResult(i, JudgedKind::Spinner, r, t, 0.0, o.pos);
+    finishObject(i, t);
 }
+
+void Gameplay::hitHead(size_t i, HitResult r, double t) {
+    const HitObject& o = map_->objects[i];
+    ObjectState& s = states_[i];
+    s.headJudged = true;
+    s.headHit = isHit(r);
+    s.headTime = t;
+    s.result = toJudgement(r);
+    if (o.type == ObjectType::Circle) {
+        applyResult(i, JudgedKind::Circle, r, t, t - o.time, o.pos);
+        finishObject(i, t);
+    } else {
+        applyResult(i, JudgedKind::SliderHead, r, t, t - o.time, o.pos);
+        postProcessHeadJudgement(i, t);
+    }
+}
+
+// SliderInputManager.PostProcessHeadJudgement: settle nested objects a late head passed.
+void Gameplay::postProcessHeadJudgement(size_t i, double t) {
+    const HitObject& o = map_->objects[i];
+    ObjectState& s = states_[i];
+    if (!s.headHit) return;
+    if (!inFollowArea(o, t, true)) return;
+
+    const double radius = diff_.radius * kFollowAreaScale;
+    const double duration = o.endTime - o.time;
+    bool allTicksInRange = true;
+    for (size_t k = s.nextNested; k < o.nested.size(); ++k) {
+        if (o.nested[k].time > t) break;
+        double progress = duration > 0 ? std::clamp((o.nested[k].time - o.time) / duration, 0.0, 1.0) : 0.0;
+        Vec2 p = sliderBallPosition(o, o.time + progress * duration);
+        if (distanceSq(p, penPos_) > radius * radius) {
+            allTicksInRange = false;
+            break;
+        }
+    }
+    while (s.nextNested < o.nested.size() && o.nested[s.nextNested].time <= t) {
+        judgeSliderNested(i, s.nextNested, allTicksInRange, t);
+        ++s.nextNested;
+    }
+    updateTracking(i, t, allTicksInRange || inFollowArea(o, t, false));
+}
+
+// A click: the front-most (earliest) hovered circle that can still be hit
+// receives it, then StartTimeOrderedHitPolicy decides whether it counts.
+void Gameplay::tryHit(double t) {
+    const auto& objs = map_->objects;
+    const double radiusSq = diff_.radius * diff_.radius;
+    size_t target = objs.size();
+    for (size_t i = firstActive_; i < objs.size(); ++i) {
+        const HitObject& o = objs[i];
+        if (o.time - diff_.preempt > t) break;
+        if (!isCircleLike(o) || states_[i].headJudged) continue;
+        if (distanceSq(penPos_, o.pos) <= radiusSq) {
+            target = i;
+            break;
+        }
+    }
+    if (target == objs.size()) return;
+
+    const HitObject& o = objs[target];
+    HitResult result = resultFor(diff_, t - o.time);
+
+    // StartTimeOrderedHitPolicy.CheckHittable: the last earlier circle blocks
+    // while it is unjudged and its time has not come yet.
+    for (size_t k = target; k-- > 0;) {
+        if (!isCircleLike(objs[k]) || objs[k].time >= o.time) continue;
+        if (!states_[k].headJudged && t < objs[k].time) return; // shake
+        break;
+    }
+    if (result == HitResult::None) return; // far too early: shake
+
+    // StartTimeOrderedHitPolicy.HandleHit: miss every earlier unjudged circle.
+    for (size_t k = firstActive_; k < target; ++k) {
+        if (!isCircleLike(objs[k]) || states_[k].headJudged || objs[k].time >= o.time) continue;
+        hitHead(k, HitResult::Miss, t);
+    }
+    hitHead(target, result, t);
+}
+
+// ---- Autoplay -------------------------------------------------------------------
 
 std::vector<GameInput> generateAutoplay(const Beatmap& map) {
     std::vector<GameInput> out;
@@ -260,24 +448,22 @@ std::vector<GameInput> generateAutoplay(const Beatmap& map) {
         double releaseLimit = nextStart - 1.0;
 
         switch (o.type) {
-        case ObjectType::Circle: {
+        case ObjectType::Circle:
             out.push_back({GameInput::Kind::PenDown, o.time, o.pos});
             out.push_back({GameInput::Kind::PenUp, std::min(o.time + 40.0, releaseLimit), o.pos});
             break;
-        }
-        case ObjectType::Slider: {
+        case ObjectType::Slider:
             out.push_back({GameInput::Kind::PenDown, o.time, o.pos});
             for (double t = o.time + step; t < o.endTime; t += step)
                 out.push_back({GameInput::Kind::PenMove, t, sliderBallPosition(o, t)});
             out.push_back({GameInput::Kind::PenMove, o.endTime, o.endPos()});
             out.push_back({GameInput::Kind::PenUp, std::min(o.endTime + 10.0, releaseLimit), o.endPos()});
             break;
-        }
         case ObjectType::Spinner: {
             const float r = 60.0f;
-            const double rps = 6.0;
+            const double rps = 8.0;
             auto at = [&](double t) {
-                float a = static_cast<float>((t - o.time) / 1000.0 * rps) * kTwoPi;
+                float a = static_cast<float>((t - o.time) / 1000.0 * rps) * 2.0f * kPi;
                 return Vec2{kSpinnerCenter.x + std::cos(a) * r, kSpinnerCenter.y + std::sin(a) * r};
             };
             out.push_back({GameInput::Kind::PenDown, o.time, at(o.time)});

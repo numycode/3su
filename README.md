@@ -15,8 +15,11 @@ Early. Today it has:
 - A `.osu` parser for standard mode: metadata, difficulty, timing points, combo colours,
   circles, sliders (linear, bezier, perfect circle, catmull, repeats, ticks) and spinners,
   plus stacking.
-- Gameplay rules: hit windows from OD, approach from AR, note lock, slider tracking with
-  ticks/repeats/tail, spinners, combo, accuracy, HP and fail, standardised score out of 1,000,000.
+- Gameplay rules ported from osu!lazer's standard ruleset (MIT): hit windows, approach and
+  fade-in, circle size, stacking, note lock, slider ticks/repeats/tail with lazer's tracking
+  and tail leniency, spinners with spin history and bonus ticks, standardised score
+  (1,000,000 plus bonus), accuracy, rank, and draining HP with lazer's health values.
+  See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - An input thread that polls the touch screen and buttons about every millisecond and
   timestamps them, so judgement does not depend on the 60 fps frame rate.
 - Music streaming through NDSP (MP3 via mpg123, Ogg Vorbis via Tremor). The game clock
@@ -115,7 +118,10 @@ resources/    third-party assets with their own licenses (none yet)
 
 - Beatmaps belong to their mappers and the music to its rights holders. Players supply
   their own; 3su ships none.
-- 3su reads the documented `.osu` file format. It uses no osu! code, names or branding.
+- 3su reads the documented `.osu` file format. Its gameplay rules are ported from the
+  MIT-licensed osu!lazer source; attribution and the licence text are in
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). It uses no osu! names, logos or
+  branding in the app itself.
 - Third-party assets, if any are added, live in `resources/` under their own licenses.
   See [resources/README.md](resources/README.md).
 

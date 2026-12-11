@@ -168,10 +168,20 @@ void testDifficulty() {
     std::printf("difficulty\n");
     auto d = core::computeDifficulty(4.0, 9.0, 8.0);
     CHECK_NEAR(d.preempt, 600.0, 1e-6);
-    CHECK_NEAR(d.window300, 32.0, 1e-6);
-    CHECK_NEAR(d.window100, 76.0, 1e-6);
-    CHECK_NEAR(d.window50, 120.0, 1e-6);
-    CHECK_NEAR(d.radius, 36.48, 1e-6);
+    // lazer: floor(range) - 0.5, radius 64 * (1 - 0.7 * (cs - 5) / 5) / 2 * 1.00041.
+    CHECK_NEAR(d.window300, 31.5, 1e-6);
+    CHECK_NEAR(d.window100, 75.5, 1e-6);
+    CHECK_NEAR(d.window50, 119.5, 1e-6);
+    CHECK_NEAR(d.missWindow, 400.0, 1e-6);
+    CHECK_NEAR(d.radius, 64.0 * (1.0 - 0.7 * (4.0 - 5.0) / 5.0) / 2.0 * 1.00041, 1e-4);
+    CHECK_NEAR(d.fadeIn, 400.0, 1e-6);
+    auto d10 = core::computeDifficulty(5.0, 10.0, 10.0);
+    CHECK_NEAR(d10.preempt, 450.0, 1e-6);
+    CHECK_NEAR(d10.window300, 19.5, 1e-6);
+    // Spinner requirements (one second at OD5: 2.5 rps clear, 6.33 rps complete).
+    auto d55 = core::computeDifficulty(5.0, 5.0, 5.0);
+    CHECK(core::spinsRequired(d55, 1000.0) == 2);
+    CHECK(core::maximumBonusSpins(d55, 1000.0) == 2);
     auto d5 = core::computeDifficulty(5.0, 5.0, 5.0);
     CHECK_NEAR(d5.preempt, 1200.0, 1e-6);
     auto d0 = core::computeDifficulty(5.0, 0.0, 5.0);
@@ -193,10 +203,18 @@ void testAutoplay() {
     CHECK(g.finished());
     CHECK(s.great == 10);
     CHECK(s.miss == 0);
+    CHECK(s.largeTickMiss == 0);
+    CHECK(s.sliderTailMiss == 0);
     CHECK(s.maxCombo == core::maxComboOf(m));
-    CHECK_NEAR(s.accuracy(), 1.0, 1e-9);
-    CHECK(s.score == 1000000);
+    CHECK_NEAR(s.accuracy, 1.0, 1e-9);
+    // Standardised score: 1,000,000 plus spinner bonus.
+    const auto& sp = m.objects[5];
+    int bonusTicks = sp.maximumBonusSpins;
+    CHECK(s.smallBonus == sp.spinsRequired + core::kBonusSpinsGap);
+    CHECK(s.largeBonus == bonusTicks);
+    CHECK(s.score == 1000000 + 10 * s.smallBonus + 50 * s.largeBonus);
     CHECK(s.rank() == core::Rank::SS);
+    CHECK(!g.failed());
 }
 
 void testNoInput() {
@@ -230,7 +248,8 @@ void testTiming() {
     core::Vec2 p = m.objects[0].pos;
     struct Case { double offset; core::Judgement expected; };
     Case cases[] = {
-        {0.0, core::Judgement::Great},  {-32.0, core::Judgement::Great}, {40.0, core::Judgement::Ok},
+        {0.0, core::Judgement::Great},  {-31.0, core::Judgement::Great}, {-32.0, core::Judgement::Ok},
+        {40.0, core::Judgement::Ok},
         {-100.0, core::Judgement::Meh}, {-200.0, core::Judgement::Miss},
     };
     for (const auto& c : cases) {
@@ -267,9 +286,77 @@ void testSliderBreak() {
     g.handle({core::GameInput::Kind::PenDown, o.time, o.pos});
     g.handle({core::GameInput::Kind::PenUp, o.time + 50.0, o.pos});
     g.update(o.endTime + 1.0);
+    // lazer: the slider has no judgement of its own; the repeat is a LargeTickMiss
+    // (breaks combo), the tail an IgnoreMiss.
     CHECK(g.states()[4].headHit);
-    CHECK(g.states()[4].result == core::Judgement::Meh);
+    CHECK(g.states()[4].result == core::Judgement::Great);
+    int repeatMiss = 0, tailMiss = 0;
+    for (const auto& r : g.results()) {
+        if (r.objectIndex != 4) continue;
+        if (r.kind == core::JudgedKind::SliderRepeat && r.type == core::HitResult::LargeTickMiss) ++repeatMiss;
+        if (r.kind == core::JudgedKind::SliderTail && r.type == core::HitResult::IgnoreMiss) ++tailMiss;
+    }
+    CHECK(repeatMiss == 1);
+    CHECK(tailMiss == 1);
     CHECK(g.score().combo == 0);
+}
+
+void testSliderTailLeniency() {
+    std::printf("slider tail leniency\n");
+    core::Beatmap m = loadTestMap();
+    const auto& o = m.objects[3]; // linear slider
+    core::Gameplay g;
+    core::GameplayOptions opt;
+    opt.noFail = true;
+    g.load(m, opt);
+    g.update(o.time - 10.0);
+    g.handle({core::GameInput::Kind::PenDown, o.time, o.pos});
+    for (double t = o.time + 8.0; t < o.endTime - 30.0; t += 8.0)
+        g.handle({core::GameInput::Kind::PenMove, t, core::sliderBallPosition(o, t)});
+    // Let go 30 ms early: inside the 36 ms tail leniency, still a hit.
+    g.handle({core::GameInput::Kind::PenUp, o.endTime - 30.0, o.endPos()});
+    g.update(o.endTime + 5.0);
+    CHECK(g.states()[3].finished);
+    CHECK(g.score().sliderTailHit == 1);
+    CHECK(g.score().sliderTailMiss == 0);
+}
+
+void testNoteLock() {
+    std::printf("note lock\n");
+    core::Beatmap m = loadTestMap();
+    core::Gameplay g;
+    g.load(m);
+    // Clicking the second circle before the first one's time: blocked (shake).
+    g.handle({core::GameInput::Kind::PenDown, 950.0, m.objects[1].pos});
+    CHECK(g.states()[1].result == core::Judgement::None);
+    g.handle({core::GameInput::Kind::PenUp, 960.0, m.objects[1].pos});
+    // After the first circle's time it goes through and misses the first.
+    g.handle({core::GameInput::Kind::PenDown, 1150.0, m.objects[1].pos});
+    CHECK(g.states()[0].result == core::Judgement::Miss);
+    CHECK(g.states()[1].result == core::Judgement::Miss); // 350 ms early: inside the miss window
+}
+
+void testSpinHistory() {
+    std::printf("spin history\n");
+    core::SpinHistory h;
+    for (int i = 0; i < 36; ++i) h.reportDelta(i, 10.0f);
+    CHECK(h.completedSpins() == 1);
+    // Wiggling back and forth does not add spins.
+    for (int i = 0; i < 100; ++i) h.reportDelta(100 + i, (i % 2) ? 90.0f : -90.0f);
+    CHECK(h.completedSpins() == 1);
+    for (int i = 0; i < 36; ++i) h.reportDelta(300 + i, -10.0f);
+    CHECK(h.completedSpins() == 2);
+}
+
+void testHealth() {
+    std::printf("health\n");
+    core::Beatmap m = loadTestMap();
+    core::Gameplay g;
+    g.load(m);
+    CHECK(g.drainRate() >= 0.0);
+    runInputs(g, core::generateAutoplay(m), m.lastObjectEndTime() + 1000.0);
+    CHECK(g.score().health > 0.0);
+    CHECK(g.score().health <= 1.0);
 }
 
 } // namespace
@@ -288,6 +375,10 @@ int main(int argc, char** argv) {
     testFail();
     testTiming();
     testSliderBreak();
+    testSliderTailLeniency();
+    testNoteLock();
+    testSpinHistory();
+    testHealth();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

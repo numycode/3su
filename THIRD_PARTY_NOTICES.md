@@ -1,0 +1,39 @@
+# Third-party notices
+
+## osu!lazer gameplay rules (ppy/osu)
+
+Parts of `source/core/` are C++ ports of the standard-mode ruleset logic in
+[ppy/osu](https://github.com/ppy/osu) at commit
+`5d35787b50fe8fecbb66defc4b0eaa7d696dcad2`, which is under the MIT licence below.
+Only code was ported. No assets, names or branding from that project are used.
+
+| 3su file | Ported from |
+| --- | --- |
+| `source/core/difficulty.*` | `osu.Game/Beatmaps/IBeatmapDifficultyInfo.cs`, `osu.Game.Rulesets.Osu/Objects/OsuHitObject.cs`, `osu.Game.Rulesets.Osu/Scoring/OsuHitWindows.cs`, `osu.Game/Rulesets/Objects/Legacy/LegacyRulesetExtensions.cs`, `osu.Game.Rulesets.Osu/Objects/Spinner.cs` |
+| `source/core/beatmap.*` (post-processing) | `osu.Game.Rulesets.Osu/Objects/OsuHitObject.cs`, `osu.Game.Rulesets.Osu/Objects/Slider.cs`, `osu.Game/Rulesets/Objects/SliderEventGenerator.cs`, `osu.Game.Rulesets.Osu/Beatmaps/OsuBeatmapProcessor.cs` |
+| `source/core/score.*` | `osu.Game/Rulesets/Scoring/HitResult.cs`, `ScoreProcessor.cs`, `HealthProcessor.cs`, `DrainingHealthProcessor.cs`, `osu.Game.Rulesets.Osu/Scoring/OsuScoreProcessor.cs`, `OsuHealthProcessor.cs` |
+| `source/core/gameplay.*` | `osu.Game.Rulesets.Osu/UI/StartTimeOrderedHitPolicy.cs`, `Objects/Drawables/DrawableHitCircle.cs`, `SliderInputManager.cs`, `DrawableSpinner.cs`, `SpinnerSpinHistory.cs`, `Skinning/Default/SpinnerRotationTracker.cs` |
+
+Changes for the 3DS (touch input, fixed-step simulation) are marked `3su:` in the code.
+
+```
+Copyright (c) 2025 ppy Pty Ltd <contact@ppy.sh>.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```

@@ -305,7 +305,7 @@ void PlayScreen::drawPlayfield(AppContext&) {
     rect(kOffsetX - 2, kOffsetY - 2, core::kPlayfieldWidth * kScale + 4, core::kPlayfieldHeight * kScale + 4,
          Rgba::hex(0x191a22));
 
-    while (drawStart_ < objs.size() && states[drawStart_].result != core::Judgement::None &&
+    while (drawStart_ < objs.size() && states[drawStart_].finished &&
            states[drawStart_].judgedAt + 400.0 < t)
         ++drawStart_;
 
@@ -322,18 +322,17 @@ void PlayScreen::drawPlayfield(AppContext&) {
         core::Vec2 sp = toScreen(o.pos);
 
         if (o.type == core::ObjectType::Spinner) {
-            if (s.result != core::Judgement::None && t - s.judgedAt > 300.0) continue;
-            float a = fadeIn * (s.result == core::Judgement::None ? 1.0f : 1.0f - clamp01((t - s.judgedAt) / 300.0));
+            if (s.finished && t - s.judgedAt > 300.0) continue;
+            float a = fadeIn * (!s.finished ? 1.0f : 1.0f - clamp01((t - s.judgedAt) / 300.0));
             core::Vec2 c = toScreen({core::kPlayfieldWidth / 2, core::kPlayfieldHeight / 2});
-            double seconds = (o.endTime - o.time) / 1000.0;
-            float required = static_cast<float>(std::max(1.0, seconds * d.spinnerRps));
+            float required = static_cast<float>(std::max(1, o.spinsRequired));
             float progress = std::clamp(s.rotations() / required, 0.0f, 1.0f);
             float bigR = 100.0f;
             ring(c.x, c.y, bigR, 3.0f, Rgba(1, 1, 1, 0.35f * a), 48);
             arc(c.x, c.y, bigR + 2.0f, 5.0f, -kPi / 2, progress * 2 * kPi, theme::accent.fade(a), 48);
             float time01 = clamp01((t - o.time) / (o.endTime - o.time));
             ring(c.x, c.y, bigR * (1.0f - time01) + 6.0f, 2.0f, theme::accentAlt.fade(a * 0.8f), 40);
-            float ang = s.spinTotal - kPi / 2;
+            float ang = s.spinAngle - kPi / 2;
             circle(c.x + std::cos(ang) * 40.0f, c.y + std::sin(ang) * 40.0f, 8.0f, Rgba(1, 1, 1, a));
             circle(c.x, c.y, 10.0f, (progress >= 1.0f ? theme::great : theme::accent).fade(a));
             if (t < o.time + 800.0) textCentered("SPIN!", c.x, c.y - 30.0f, 0.7f, Rgba(1, 1, 1, a));
@@ -345,7 +344,7 @@ void PlayScreen::drawPlayfield(AppContext&) {
 
         if (o.type == core::ObjectType::Slider) {
             float alpha = fadeIn;
-            if (s.result != core::Judgement::None) alpha *= 1.0f - clamp01((t - s.judgedAt) / 200.0);
+            if (s.finished) alpha *= 1.0f - clamp01((t - s.judgedAt) / 200.0);
             if (alpha <= 0.0f) continue;
             float snake = clamp01((t - appear) / (d.preempt / 3.0));
             drawSliderBody(o, r, combo, alpha, snake);
@@ -369,7 +368,7 @@ void PlayScreen::drawPlayfield(AppContext&) {
             }
 
             // Ball and follow circle while active.
-            if (t >= o.time && t <= o.endTime && s.result == core::Judgement::None) {
+            if (t >= o.time && t <= o.endTime && !s.finished) {
                 core::Vec2 ball = toScreen(core::sliderBallPosition(o, t));
                 if (s.tracking) ring(ball.x, ball.y, r * 2.0f, 2.5f, combo.withAlpha(0.8f), 40);
                 circle(ball.x, ball.y, r * 0.8f, Rgba(1, 1, 1, 1));
@@ -444,7 +443,7 @@ void PlayScreen::drawHud(AppContext& ctx) {
 
     // Score and accuracy.
     text(formatScore(s.score), 388, 4, 0.95f, theme::text, Align::Right);
-    text(formatPercent(s.accuracy()), 388, 36, 0.6f, theme::text, Align::Right);
+    text(formatPercent(s.accuracy), 388, 36, 0.6f, theme::text, Align::Right);
 
     // Combo with a small pulse on increase.
     if (s.combo > lastCombo_) comboPulse_ = now_;
