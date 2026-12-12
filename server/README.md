@@ -51,7 +51,8 @@ START in the online lobby changes it).
   or sends a malformed frame is dropped.
 - 256 KB of unsent data per connection, then it is dropped.
 - A connection must say hello within 10 s and is dropped after 30 s of
-  silence (consoles ping every 5 s).
+  silence (consoles ping every 5 s). A dropped connection gets 5 s to take
+  its last bytes, then it is closed anyway.
 - 8 players a room, 20 rooms in the public list (newest first). Private rooms
   are only reachable by code.
 

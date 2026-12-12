@@ -80,6 +80,7 @@ int localPort(int fd) {
 struct Socket {
     std::string out;
     bool closing = false; // close once `out` is flushed (after an error message)
+    double closingAt = 0.0; // or after Limits::closeGraceMs, if the peer stops reading
 };
 
 } // namespace
@@ -110,7 +111,10 @@ int runRelay(const Options& options, const std::atomic<bool>& stop, std::atomic<
         },
         [&](int conn) {
             auto it = sockets.find(conn);
-            if (it != sockets.end()) it->second.closing = true; // flush the error first
+            if (it != sockets.end() && !it->second.closing) {
+                it->second.closing = true; // flush the error first
+                it->second.closingAt = nowMs();
+            }
         },
         options.limits);
 
@@ -164,7 +168,7 @@ int runRelay(const Options& options, const std::atomic<bool>& stop, std::atomic<
         }
         server.tick(now);
         for (auto& [fd, s] : sockets)
-            if (s.closing && s.out.empty()) toClose.push_back(fd);
+            if (s.closing && (s.out.empty() || now - s.closingAt > options.limits.closeGraceMs)) toClose.push_back(fd);
         for (int fd : toClose) {
             if (!sockets.count(fd)) continue;
             server.disconnected(fd);

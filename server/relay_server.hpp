@@ -27,6 +27,7 @@ struct Limits {
     double burstFrames = 240.0;
     double idleTimeoutMs = 30000.0;      // consoles ping every 5 s
     double helloTimeoutMs = 10000.0;
+    double closeGraceMs = 5000.0;        // a dropped connection gets this long to take its last bytes
 };
 
 class RelayServer {

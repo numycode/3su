@@ -3,6 +3,7 @@
 // localhost.
 
 #include <arpa/inet.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -422,6 +423,62 @@ void testTcp() {
     server.join();
 }
 
+int openFds() {
+    int n = 0;
+    if (DIR* d = opendir("/proc/self/fd")) {
+        while (readdir(d)) ++n;
+        closedir(d);
+    }
+    return n;
+}
+
+// A dropped console that stops reading must not keep its socket forever.
+void testTcpStalledPeer() {
+    std::printf("tcp stalled peer\n");
+    std::atomic<bool> stop{false};
+    std::atomic<int> port{0};
+    relay::Options o;
+    o.bind = "127.0.0.1";
+    o.port = 0;
+    o.log = false;
+    o.limits.framesPerSecond = o.limits.burstFrames = 1e6;
+    o.limits.maxPendingBytes = 64u << 20; // keep the guest's backlog below the overflow cut
+    o.limits.idleTimeoutMs = 300.0;
+    o.limits.closeGraceMs = 300.0;
+    std::thread server([&] { relay::runRelay(o, stop, &port); });
+    for (int i = 0; i < 200 && port == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    CHECK(port != 0);
+    int baseline = openFds();
+    TcpClient host, guest;
+    CHECK(host.open(port, "Host") && guest.open(port, "Guest"));
+    int small = 4096; // no receive autotuning: the guest's kernel takes little
+    setsockopt(guest.fd, SOL_SOCKET, SO_RCVBUF, &small, sizeof(small));
+    for (int i = 0; i < 300 && host.c.state() != Client::State::Ready; ++i) {
+        host.pump();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    host.c.createRoom("stall", false);
+    for (int i = 0; i < 300 && (host.c.state() != Client::State::InRoom || guest.c.state() != Client::State::InRoom); ++i) {
+        host.pump();
+        if (host.c.state() == Client::State::InRoom && guest.c.state() == Client::State::Ready) guest.c.joinRoom(host.c.roomCode());
+        guest.pump();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK(guest.c.state() == Client::State::InRoom);
+    // More than the server's kernel buffer holds, so bytes wait in the relay.
+    std::string packet(core::net::kMaxPacket, 'z');
+    for (int i = 0; i < 6000; ++i) {
+        host.c.send(core::net::kBroadcast, packet);
+        if (i % 50 == 0) host.pump();
+    }
+    host.pump();
+    // Both go quiet: the relay drops them after the idle timeout plus the grace.
+    std::this_thread::sleep_for(std::chrono::milliseconds(2000));
+    CHECK(openFds() == baseline + 2); // only this side's two sockets are left
+    stop = true;
+    server.join();
+}
+
 } // namespace
 
 int main() {
@@ -430,6 +487,7 @@ int main() {
     testRelayLimits();
     testRoundThroughRelay();
     testTcp();
+    testTcpStalledPeer();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }
