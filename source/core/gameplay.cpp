@@ -350,6 +350,7 @@ void Gameplay::processSpinner(size_t i, double t) {
 
     // SpinnerRotationTracker.Update: rotation from the pointer angle around the centre.
     bool spinnable = o.time <= t && o.endTime > t;
+    s.tracking = penDown_ && spinnable; // SpinnerRotationTracker.Tracking, for drawing
     if (penDown_) {
         Vec2 d = penPos_ - kSpinnerCenter;
         float thisAngle = -std::atan2(d.x, d.y) * 180.0f / kPi;

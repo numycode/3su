@@ -198,6 +198,77 @@ void trianglesBall(Vec2 b, float r, Rgba combo) {
     ring(b.x, b.y, r, 10.0f * r / 64.0f, Rgba(1, 1, 1, 1), 32);
 }
 
+// ArgonSpinner / ArgonSpinnerDisc and its arcs and ticks.
+void argonSpinner(const SpinnerLook& sp) {
+    const float u = sp.size / 384.0f, a = sp.alpha;
+    const Vec2 c = sp.c;
+    // Disc and centre grow in (updateStateTransforms), then pop or shrink at the end.
+    const double grow1 = sp.appear + sp.preempt / 2, grow2 = sp.appear + sp.preempt;
+    auto staged = [&](float first, float second) {
+        if (sp.t < grow1) return 0.0f;
+        if (sp.t < grow2) return first * ease(kOutQuint, (sp.t - grow1) / (sp.preempt / 4));
+        return first + (second - first) * ease(kOutQuint, (sp.t - grow2) / (sp.preempt / 2));
+    };
+    float disc = staged(0.2f, 1.0f), centre = staged(0.3f, 0.8f);
+    if (sp.finished) {
+        float k = clampf((sp.t - sp.judgedAt) / 320.0);
+        disc *= sp.hit ? 1.0f + 0.2f * ease(1, k) : 1.0f - 0.2f * ease(2, k); // Easing.Out / Easing.In
+    }
+    if (disc <= 0.0f || a <= 0.0f) return;
+    const float outer = sp.size / 2 * disc, inner = (sp.size / 2 - 8 * u) * disc;
+    const bool complete = sp.progress >= 1.0f;
+    const Rgba white(1, 1, 1, a);
+
+    // Fill: only its pink edge glow shows, growing with progress (0.1 to 0.98).
+    // shortcut: no damping of alpha or scale, and no flash per spin once complete
+    float fillAlpha = (sp.tracking || complete ? 0.4f : 0.2f) * a;
+    float fillR = inner * (0.1f + 0.88f * sp.progress);
+    glow(c.x, c.y, fillR, fillR + 40 * u * disc, Rgba::hex(0xFC618F, fillAlpha));
+
+    // Ticks: 25 rounded bars on 0.75 of the inner radius, turning with the spin
+    // plus a slow ambient turn.
+    double ambientEnd = sp.end - sp.start + sp.preempt;
+    float ambient = static_cast<float>(25.0 * (sp.end - sp.start) / 2000.0 *
+                                       std::clamp((sp.t - grow1) / std::max(1.0, ambientEnd), 0.0, 1.0)) *
+                    kPi / 180.0f;
+    if (sp.finished && sp.hit) ambient += kPi * clampf((sp.t - sp.judgedAt) / 320.0);
+    for (int i = 0; i < 25; ++i) {
+        float ang = i / 25.0f * 2 * kPi;
+        // Position uses (sin, cos), so the bars run the other way round; then the spin turns them all.
+        float px = std::sin(ang) * 0.75f * inner, py = std::cos(ang) * 0.75f * inner;
+        float turn = sp.rotation + ambient;
+        float x = px * std::cos(turn) - py * std::sin(turn), y = px * std::sin(turn) + py * std::cos(turn);
+        float dir = (-i / 25.0f * 360.0f - 120.0f) * kPi / 180.0f + turn;
+        float hx = std::cos(dir) * 12.5f * u * disc, hy = std::sin(dir) * 12.5f * u * disc;
+        line(c.x + x - hx, c.y + y - hy, c.x + x + hx, c.y + y + hy, std::max(1.0f, 5.0f * u * disc), white.withAlpha(0.8f * a));
+    }
+
+    // Ring arcs, top and bottom (31%, 50% once complete), thin.
+    float ringP = complete ? 0.5f : 0.31f, ringW = std::max(1.0f, inner * (complete ? 0.044f : 0.02f));
+    arc(c.x, c.y, inner - ringW / 2, ringW, -kPi / 2 - ringP * kPi, 2 * kPi * ringP, white, 40);
+    arc(c.x, c.y, inner - ringW / 2, ringW, kPi / 2 - ringP * kPi, 2 * kPi * ringP, white, 40);
+
+    // Progress arcs on both sides: a 15% track, filled from the middle out.
+    float barW = outer * 0.12f, barR = outer - barW / 2;
+    for (float side : {0.0f, kPi}) {
+        if (!complete) arc(c.x, c.y, barR, barW, side - 0.15f * kPi, 0.3f * kPi, white.withAlpha(0.25f * a), 24);
+        float p = complete ? 0.0f : 0.15f * sp.progress;
+        if (p > 0.0f) {
+            arc(c.x, c.y, barR, barW, side - p * kPi, 2 * kPi * p, white, 24);
+            setAdditive(true); // the fill's glow
+            arc(c.x, c.y, barR, barW * 2.0f, side - p * kPi, 2 * kPi * p, Rgba(171 / 255.0f, 1, 1, 0.3f * a), 24);
+            setAdditive(false);
+        }
+    }
+
+    // Centre: two white rings, 80 units idle, 40 while spinning, scaled in.
+    float cs = (sp.tracking && !sp.finished ? 40.0f : 80.0f) * u * centre;
+    if (cs > 0.0f) {
+        ring(c.x, c.y, cs * 0.4f, std::max(1.0f, 10.0f * u * centre), white, 32);
+        ring(c.x, c.y, cs * 0.5f, std::max(1.0f, 3.0f * u * centre), white, 32);
+    }
+}
+
 void trianglesFollow(Vec2 b, float r, float scale, float a) {
     // DefaultFollowCircle: orange 5 unit border, additive, fill at 0.2.
     const float u = r / 64.0f * scale;
@@ -493,6 +564,12 @@ void followCircle(Vec2 ball, float r, Rgba combo, const FollowAnim& anim, double
     else if (k == SkinKind::Triangles) trianglesFollow(ball, r, sc, a);
     else if (sk.has(Sprite::FollowCircle)) sk.draw(Sprite::FollowCircle, ball.x, ball.y, skinUnit(r) * sc / 2, Rgba(1, 1, 1, a));
     else ring(ball.x, ball.y, r * sc, 2.5f, combo.withAlpha(0.8f * a), 40);
+}
+
+bool spinner(const SpinnerLook& sp) {
+    if (!isArgon(skin().kind())) return false; // shortcut: Triangles and legacy spinners not ported yet
+    argonSpinner(sp);
+    return true;
 }
 
 void sliderTick(Vec2 p, float r, Rgba combo, float alpha) {

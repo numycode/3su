@@ -159,7 +159,7 @@ the binary and a systemd unit (example in `server/README.md`).
   4:3 clip of non-widescreen storyboards (GPU scissor, x 40..360).
 - Video: MVD access from the Homebrew Launcher, colour/byte order, scaling
   above 512 px, B-frame order, sync and seeking.
-- All skin visuals (kiai flash, follow-circle animations, circle triangles), `.osk` import on SD, skin preview performance.
+- All skin visuals (kiai flash, follow-circle animations, circle triangles, Argon spinner), `.osk` import on SD, skin preview performance.
 - UDS: host/scan/join, beacon data, peers, timeouts, start sync (also on a
   map with no lead-in, where the music now waits for the shared zero),
   8 players.
@@ -173,7 +173,8 @@ the binary and a systemd unit (example in `server/README.md`).
 
 - Storyboard triggers: no trigger lives past the sprite's own lifetime,
   and only the 8 latest firings per sprite are kept (`shortcut:`).
-- Skin extras: per-skin spinners, the legacy skins' kiai flash (Argon and
+- Skin extras: Triangles and legacy spinners (Argon has its own; no
+  damping, per-spin flash, bonus or SPM counter yet), the legacy skins' kiai flash (Argon and
   Triangles have theirs), triangles in the Triangles hit explosion. Legacy follow-circle
   press animation isn't shortened near the slider end (`shortcut:`).
 - Multiplayer: no chat, no reconnect after a drop, no spectating or host

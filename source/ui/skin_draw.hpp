@@ -67,6 +67,16 @@ void followCircle(core::Vec2 ball, float r, Rgba combo, const FollowAnim& anim, 
 void sliderTick(core::Vec2 p, float r, Rgba combo, float alpha);
 // Repeat arrow at `at`, pointing along `dir` (unit vector). `time` drives the pulse.
 void reverseArrow(core::Vec2 at, core::Vec2 dir, float r, Rgba combo, float alpha, double time);
+// A spinner, centred at `c`, `size` screen px for lazer's 384 unit square.
+struct SpinnerLook {
+    core::Vec2 c;
+    float size = 0;
+    double t = 0, appear = 0, start = 0, end = 0, preempt = 0, judgedAt = 0;
+    float alpha = 1, progress = 0, rotation = 0; // rotation: radians the player spun
+    bool tracking = false, finished = false, hit = false;
+};
+// Draws the skin's own spinner; false if it has none (the caller draws the plain one).
+bool spinner(const SpinnerLook& sp);
 // Gameplay cursor; `scale` is the playfield scale (screen px per osu!px).
 void cursor(core::Vec2 c, float scale);
 

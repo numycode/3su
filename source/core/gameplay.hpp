@@ -58,7 +58,7 @@ struct ObjectState {
     double headTime = 0.0;
     // Slider.
     size_t nextNested = 0; // index into HitObject::nested
-    bool tracking = false;
+    bool tracking = false; // also: a spinner is being held during its time
     // Spinner.
     SpinHistory spin;
     float spinAngle = 0.0f; // radians, for drawing
