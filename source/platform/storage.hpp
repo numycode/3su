@@ -99,6 +99,7 @@ struct Settings {
     float effectVolume = 0.8f; // hit sounds and menu sounds
     uint32_t mods = 0;     // core::ModSet bits
     std::string lastSong;  // osuPath of the last selection
+    int songSort = 0;      // song select sort: folder, title, artist, mapper, bpm, length
 
     // Gameplay display.
     int playfieldScalePercent = 55;   // of the 512x384 playfield on the 320x240 screen (50..62)

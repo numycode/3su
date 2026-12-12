@@ -485,6 +485,7 @@ void Settings::parse(const std::string& text) {
         else if (key == "storyboard") showStoryboard = value == "1";
         else if (key == "video") showVideo = value == "1";
         else if (key == "skin") skin = value;
+        else if (key == "song_sort") songSort = std::clamp(std::atoi(value.c_str()), 0, 5);
         else if (key == "relay_server") relayServer = value.substr(0, 128);
         else if (key == "perf_overlay") perfOverlay = value == "1";
         else if (key == "mods") mods = static_cast<uint32_t>(std::strtoul(value.c_str(), nullptr, 10));
@@ -515,6 +516,7 @@ std::string Settings::serialize() const {
     out += std::string("storyboard=") + (showStoryboard ? "1" : "0") + "\n";
     out += std::string("video=") + (showVideo ? "1" : "0") + "\n";
     out += "skin=" + skin + "\n";
+    out += "song_sort=" + std::to_string(songSort) + "\n";
     out += "relay_server=" + relayServer + "\n";
     out += std::string("perf_overlay=") + (perfOverlay ? "1" : "0") + "\n";
     out += "last_song=" + lastSong + "\n";

@@ -77,7 +77,8 @@ Early. Today it has:
   Nightcore, Hidden, Relax and Autoplay, picked in a mod select overlay. DT and HT
   currently shift pitch like NC/DC: keeping the pitch needs time stretching, still to do.
 - `.osz` import on startup (streaming zip extraction with zlib, CRC checks, safe paths).
-- A global audio offset and intro skip.
+- A global audio offset (calibrated from your last play), per-map offsets, local
+  best scores, and intro skip.
 
 It builds, and the core passes its host tests. It has not been run on hardware or in an
 emulator yet, so expect rough edges.
@@ -120,9 +121,11 @@ for sound sets with their own licences.
 | Song select | Drag / tap the list | Scroll; tap a set to open it, a difficulty to pick it, the picked one to play |
 | Song select | A or touch Play | Play |
 | Song select | X or touch Mods | Mod select (A/touch toggles, Y resets, B closes); Autoplay is in there |
-| Song select | Y or touch Random | Random song set |
+| Song select | Touch Random | Random song set |
+| Song select | Y or tap the bar on top | Search (every word must match title, artist, mapper, difficulty or tags; empty clears) |
+| Song select | Tap "sort" on the bar | Sort sets by folder, title, artist, mapper, BPM or length |
 | Song select | SELECT or touch Options | Settings |
-| Song select | L / R | Audio offset -5 / +5 ms |
+| Song select | L / R | This map's offset -5 / +5 ms (the global one is in Settings; Y there calibrates from the last play) |
 | Song select | START | Exit |
 | Playing | Stylus | Tap circles, follow sliders, spin spinners |
 | Playing | Any face button, D-pad, L or R while the stylus touches | Extra click at the stylus position (for streams) |
@@ -202,16 +205,14 @@ resources/    third-party assets with their own licenses; osu-resources/ is pack
 1. Toolchain and clock: verify audio sync on an old 3DS.
 2. Circles: measure frame time on an old 3DS with dense maps.
 3. Full standard mode polish: slider render-to-texture for speed, kiai effects.
-4. Song select and loading: sorting and search.
-5. Calibration: tap-along offset wizard, touch alignment, per-map offset.
-6. Skins: Argon's kiai flash and Triangles' moving triangles, follow circle animations,
-   spinners per skin.
-7. Local multiplayer: spectating, host handover, chat.
-8. Online multiplayer: room chat, reconnecting after a dropped connection.
-9. PC packer tool: `.osz` to a console-friendly pack (DSP-ADPCM audio, scaled images).
-10. Release builds: `.3dsx` and `.cia` (both built in CI), a first release, and a
-    Universal Updater listing (see [RELEASING.md](RELEASING.md)).
-11. Beatmap listing: filters (status, stars), fallback mirrors.
+4. Song select: star ratings.
+5. Calibration: touch alignment.
+6. Skins: Triangles and legacy spinners, legacy kiai flash.
+7. Multiplayer: spectating, host handover.
+8. PC packer tool: `.osz` to a console-friendly pack (DSP-ADPCM audio, scaled images).
+9. Release builds: `.3dsx` and `.cia` (both built in CI), a first release, and a
+   Universal Updater listing (see [RELEASING.md](RELEASING.md)).
+10. Beatmap listing: filters (status, stars), fallback mirrors.
 
 ## Legal
 

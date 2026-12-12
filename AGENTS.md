@@ -204,5 +204,9 @@ the binary and a systemd unit (example in `server/README.md`).
 - DT/HT music goes through `core::TimeStretch` (NC still changes the DSP
   rate). Untested on hardware: CPU cost on an Old 3DS, sound quality, and
   sync (the stretched position is the nominal one, off by up to ~10 ms).
-- Roadmap in `README.md`: calibration wizard, song search and sorting, a PC
-  packer tool.
+- Song select search (Y or the top bar; a filter, so navigation skips
+  hidden maps) and sort (tap "sort"; `song_sort` in settings.ini, re-applied
+  on every enter). Y no longer picks a random set; the Random button does.
+- Not done: star rating (a port of lazer's difficulty calculator needs
+  reference values to check against), touch alignment, the PC packer tool.
+- Roadmap in `README.md`.

@@ -137,6 +137,13 @@ private:
 
     void selectSet(AppContext& ctx, int firstIndex);
     void randomSet(AppContext& ctx);
+    // Search and sort (Y, and the bar over the carousel).
+    int step(const AppContext& ctx, int from, int dir) const; // next shown song, -1 at the end
+    void applySearch(AppContext& ctx);
+    void askSearch(AppContext& ctx);
+    void sortLibrary(AppContext& ctx);
+    std::string search_;
+    std::vector<uint8_t> shown_; // per song: passes the search (empty: no search)
 
     float scroll_ = 0.0f;       // carousel scroll: content y at the top of the carousel
     float targetScroll_ = 0.0f;

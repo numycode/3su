@@ -51,6 +51,8 @@ public:
     // Waiting for the server to put us in a room.
     bool onlinePending() const { return onlinePending_; }
     bool isOnline() const { return online_; }
+    // The library was reordered or rescanned: find the room's map again.
+    void libraryChanged() { roomMd5_.clear(); roomSong_ = -1; }
     // A player whose connection dropped is getting back into the same room.
     bool rejoining() const { return !rejoinCode_.empty(); }
     // The room code to share with friends ("" outside an online room).

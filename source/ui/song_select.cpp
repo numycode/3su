@@ -4,6 +4,8 @@
 // above a footer with Mods, Random, Options and Play.
 
 #include <algorithm>
+#include <cctype>
+#include <map>
 #include <cmath>
 #include <cstdio>
 
@@ -27,6 +29,15 @@ struct Box {
 
 // Bottom screen: carousel above the footer.
 constexpr float kCarouselBottom = 204.0f;
+constexpr float kSearchBarH = 22.0f; // the search and sort bar over the carousel's top
+// Sort keys for a set, from its first difficulty (lazer's carousel sort modes).
+const char* const kSortNames[] = {"folder", "title", "artist", "mapper", "bpm", "length"};
+constexpr int kSortCount = 6;
+
+std::string lowerCopy(std::string v) {
+    for (char& c : v) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return v;
+}
 constexpr float kSetH = 38.0f, kSetGap = 4.0f, kDiffH = 26.0f, kAnchorY = 92.0f;
 const Box kModsButton{4, 208, 52, 28};
 const Box kRandomButton{56, 208, 50, 28};
@@ -71,9 +82,10 @@ void button(const Box& b, const char* label, Rgba fill, Rgba fg, float textScale
 
 void SongSelectScreen::enter(AppContext& ctx) {
     const auto& songs = ctx.library.songs;
+    if (ctx.selected < 0 || ctx.selected >= static_cast<int>(songs.size())) ctx.selected = 0;
+    sortLibrary(ctx); // the library may have been rescanned; also re-applies the search
     titleCache_.assign(songs.size(), std::string());
     subCache_.assign(songs.size(), std::string());
-    if (ctx.selected < 0 || ctx.selected >= static_cast<int>(songs.size())) ctx.selected = 0;
     if (!ctx.settings.lastSong.empty()) {
         for (size_t i = 0; i < songs.size(); ++i) {
             if (songs[i].osuPath == ctx.settings.lastSong) ctx.selected = static_cast<int>(i);
@@ -124,12 +136,97 @@ void SongSelectScreen::randomSet(AppContext& ctx) {
     // First index of every other set.
     std::vector<int> sets;
     for (int i = 0; i < static_cast<int>(songs.size()); ++i) {
-        bool start = i == 0 || songs[static_cast<size_t>(i)].folder != songs[static_cast<size_t>(i - 1)].folder;
+        if (!shown_.empty() && !shown_[static_cast<size_t>(i)]) continue;
+        bool start = sets.empty() || songs[static_cast<size_t>(i)].folder != songs[static_cast<size_t>(sets.back())].folder;
         if (start && songs[static_cast<size_t>(i)].folder != songs[static_cast<size_t>(ctx.selected)].folder) sets.push_back(i);
     }
     if (sets.empty()) return;
     random_ = random_ * 1664525u + 1013904223u;
     selectSet(ctx, sets[(random_ >> 8) % sets.size()]);
+}
+
+int SongSelectScreen::step(const AppContext& ctx, int from, int dir) const {
+    const int n = static_cast<int>(ctx.library.songs.size());
+    for (int i = from + dir; i >= 0 && i < n; i += dir)
+        if (shown_.empty() || shown_[static_cast<size_t>(i)]) return i;
+    return -1;
+}
+
+void SongSelectScreen::applySearch(AppContext& ctx) {
+    const auto& songs = ctx.library.songs;
+    shown_.clear();
+    if (search_.empty() || songs.empty()) return;
+    // Every word must appear in the title, artist, mapper, difficulty or tags (lazer's filter).
+    std::vector<std::string> words;
+    for (size_t a = 0, b; a < search_.size(); a = b + 1) {
+        b = search_.find(' ', a);
+        if (b == std::string::npos) b = search_.size();
+        if (b > a) words.push_back(lowerCopy(search_.substr(a, b - a)));
+    }
+    shown_.assign(songs.size(), 0);
+    int first = -1;
+    for (size_t i = 0; i < songs.size(); ++i) {
+        const core::Beatmap& m = songs[i].meta;
+        std::string hay = lowerCopy(m.title + " " + m.titleUnicode + " " + m.artist + " " + m.artistUnicode + " " +
+                                    m.creator + " " + m.version + " " + m.source + " " + m.tags);
+        bool all = true;
+        for (const auto& w : words) all = all && hay.find(w) != std::string::npos;
+        shown_[i] = all;
+        if (all && first < 0) first = static_cast<int>(i);
+    }
+    if (first < 0) { // nothing matches: keep showing everything
+        ctx.message = "No beatmaps match \"" + search_ + "\".";
+        search_.clear();
+        shown_.clear();
+        return;
+    }
+    if (!shown_[static_cast<size_t>(ctx.selected)]) selectSet(ctx, first);
+}
+
+void SongSelectScreen::askSearch(AppContext& ctx) {
+    std::string typed;
+    if (!askText("Search (title, artist, mapper, difficulty, tags)", search_, 60, typed, false)) return;
+    search_ = typed;
+    applySearch(ctx);
+}
+
+void SongSelectScreen::sortLibrary(AppContext& ctx) {
+    auto& songs = ctx.library.songs;
+    if (songs.empty()) return;
+    const int mode = std::clamp(ctx.settings.songSort, 0, kSortCount - 1);
+    std::string selectedPath = songs[static_cast<size_t>(ctx.selected)].osuPath;
+    struct Key {
+        double num = 0;
+        std::string str;
+    };
+    std::map<std::string, Key> keys; // per set, from its first difficulty
+    for (const auto& s : songs) {
+        if (keys.count(s.folder)) continue;
+        Key k;
+        const core::Beatmap& m = s.meta;
+        switch (mode) {
+        case 1: k.str = lowerCopy(m.title); break;
+        case 2: k.str = lowerCopy(m.artist); break;
+        case 3: k.str = lowerCopy(m.creator); break;
+        case 4: k.num = m.bpmMain; break;
+        case 5: k.num = m.lastTimeMs - m.firstTimeMs; break;
+        default: break;
+        }
+        keys[s.folder] = k;
+    }
+    std::stable_sort(songs.begin(), songs.end(), [&](const platform::SongEntry& a, const platform::SongEntry& b) {
+        if (a.folder == b.folder) return false; // difficulties keep their order
+        const Key &ka = keys[a.folder], &kb = keys[b.folder];
+        if (ka.num != kb.num) return ka.num < kb.num;
+        if (ka.str != kb.str) return ka.str < kb.str;
+        return a.folder < b.folder;
+    });
+    for (size_t i = 0; i < songs.size(); ++i)
+        if (songs[i].osuPath == selectedPath) ctx.selected = static_cast<int>(i);
+    titleCache_.assign(songs.size(), std::string());
+    subCache_.assign(songs.size(), std::string());
+    if (ctx.multi) ctx.multi->libraryChanged();
+    applySearch(ctx);
 }
 
 void SongSelectScreen::updatePreview(AppContext& ctx) {
@@ -160,15 +257,22 @@ struct Row {
     float y, h;
 };
 
-void layoutRows(const std::vector<platform::SongEntry>& songs, int selected, std::vector<Row>& rows, float& selCenter,
-                float& total) {
+// `shown`: per song, whether it passes the search (empty: all do).
+void layoutRows(const std::vector<platform::SongEntry>& songs, const std::vector<uint8_t>& shown, int selected,
+                std::vector<Row>& rows, float& selCenter, float& total) {
     rows.clear();
     const std::string& open = songs[static_cast<size_t>(selected)].folder;
-    float y = 0.0f;
+    float y = kSearchBarH; // under the search and sort bar
     selCenter = 0.0f;
+    std::string lastSet;
+    bool openGap = false;
     for (int i = 0; i < static_cast<int>(songs.size()); ++i) {
+        if (!shown.empty() && !shown[static_cast<size_t>(i)]) continue;
         const auto& s = songs[static_cast<size_t>(i)];
-        if (i == 0 || s.folder != songs[static_cast<size_t>(i - 1)].folder) {
+        if (rows.empty() || s.folder != lastSet) {
+            if (openGap) y += kSetGap;
+            openGap = false;
+            lastSet = s.folder;
             rows.push_back({true, i, y, kSetH});
             y += kSetH + kSetGap;
         }
@@ -176,12 +280,13 @@ void layoutRows(const std::vector<platform::SongEntry>& songs, int selected, std
             if (i == selected) selCenter = y + kDiffH / 2;
             rows.push_back({false, i, y, kDiffH});
             y += kDiffH + 2.0f;
-            bool last = i + 1 == static_cast<int>(songs.size()) || songs[static_cast<size_t>(i + 1)].folder != open;
-            if (last) y += kSetGap;
+            openGap = true;
         }
     }
+    if (openGap) y += kSetGap;
     total = y;
 }
+
 } // namespace
 
 ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
@@ -213,22 +318,20 @@ ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
     }
 
     if (!songs.empty()) {
-        if (in.repeat & kMenuUp) select(ctx, ctx.selected - 1);
-        if (in.repeat & kMenuDown) select(ctx, ctx.selected + 1);
-        if (in.repeat & kMenuLeft) {
-            // Previous song set.
+        if (in.repeat & kMenuUp) select(ctx, step(ctx, ctx.selected, -1));
+        if (in.repeat & kMenuDown) select(ctx, step(ctx, ctx.selected, +1));
+        if (in.repeat & (kMenuLeft | kMenuRight)) {
+            // The previous or next song set that has a shown difficulty.
+            int dir = (in.repeat & kMenuLeft) ? -1 : 1;
+            const std::string folder = songs[static_cast<size_t>(ctx.selected)].folder;
             int i = ctx.selected;
-            const std::string folder = songs[static_cast<size_t>(i)].folder;
-            while (i > 0 && songs[static_cast<size_t>(i)].folder == folder) --i;
-            const std::string prev = songs[static_cast<size_t>(i)].folder;
-            while (i > 0 && songs[static_cast<size_t>(i - 1)].folder == prev) --i;
-            if (songs[static_cast<size_t>(i)].folder != folder) selectSet(ctx, i);
-        }
-        if (in.repeat & kMenuRight) {
-            int i = ctx.selected;
-            const std::string folder = songs[static_cast<size_t>(i)].folder;
-            while (i < static_cast<int>(songs.size()) - 1 && songs[static_cast<size_t>(i)].folder == folder) ++i;
-            if (songs[static_cast<size_t>(i)].folder != folder) selectSet(ctx, i);
+            while ((i = step(ctx, i, dir)) != -1 && songs[static_cast<size_t>(i)].folder == folder) {
+            }
+            if (i >= 0) {
+                const std::string other = songs[static_cast<size_t>(i)].folder;
+                for (int j = i; (j = step(ctx, j, -1)) != -1 && songs[static_cast<size_t>(j)].folder == other;) i = j;
+                selectSet(ctx, i);
+            }
         }
     }
 
@@ -236,7 +339,7 @@ ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
         modSelect_.show();
         platform::Sfx::get().play("menu-select");
     }
-    if (in.down & KEY_Y) randomSet(ctx);
+    if (in.down & KEY_Y) askSearch(ctx);
     if ((in.repeat & (KEY_L | KEY_R)) && !songs.empty()) {
         // This map's own offset (lazer's beatmap offset); the global one is in Settings.
         int d = (in.repeat & KEY_L) ? -5 : 5;
@@ -251,11 +354,19 @@ ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
     // Touch: footer buttons, or drag/fling/tap the carousel.
     std::vector<Row> rows;
     float selCenter = 0.0f, total = 0.0f;
-    if (!songs.empty()) layoutRows(songs, ctx.selected, rows, selCenter, total);
+    if (!songs.empty()) layoutRows(songs, shown_, ctx.selected, rows, selCenter, total);
     const float maxScroll = std::max(0.0f, total - kCarouselBottom + 40.0f);
     if (in.touch.down) {
         const float tx = in.touch.x, ty = in.touch.y;
-        if (ty >= kCarouselBottom) {
+        if (ty < kSearchBarH) {
+            if (tx >= 230) { // sort chip
+                ctx.settings.songSort = (ctx.settings.songSort + 1) % kSortCount;
+                sortLibrary(ctx);
+                platform::Sfx::get().play("menu-select");
+            } else {
+                askSearch(ctx);
+            }
+        } else if (ty >= kCarouselBottom) {
             if (kPlayButton.contains(tx, ty)) play = true;
             else if (kModsButton.contains(tx, ty)) {
                 modSelect_.show();
@@ -429,7 +540,7 @@ void SongSelectScreen::draw(AppContext& ctx) {
     if (!songs.empty()) {
         std::vector<Row> rows;
         float selCenter = 0.0f, total = 0.0f;
-        layoutRows(songs, ctx.selected, rows, selCenter, total);
+        layoutRows(songs, shown_, ctx.selected, rows, selCenter, total);
         const std::string& open = songs[static_cast<size_t>(ctx.selected)].folder;
         float enter = easeOutQuint(static_cast<float>(msSince(enterTick_) / 500.0));
         const float xin = 40.0f * (1.0f - enter);
@@ -488,6 +599,21 @@ void SongSelectScreen::draw(AppContext& ctx) {
         textCentered(ctx.message.empty() ? "Nothing to play yet" : ellipsize(ctx.message, 0.4f, 300.0f), 160, 100, 0.45f,
                      ctx.message.empty() ? theme::textDim : theme::miss);
     }
+
+    // Search and sort bar over the top of the carousel.
+    rect(0, 0, 320, kSearchBarH, Rgba::hex(0x101117, 0.9f));
+    if (search_.empty()) {
+        text("Y: search", 8, 4, 0.42f, theme::textDim);
+    } else {
+        int count = 0;
+        for (uint8_t v : shown_) count += v;
+        char found[24];
+        std::snprintf(found, sizeof(found), "  (%d)", count);
+        text(ellipsize("search: " + search_, 0.42f, 170) + found, 8, 4, 0.42f, theme::accentAlt);
+    }
+    roundRect(232, 3, 84, 16, 8, theme::surface);
+    textCentered(std::string("sort: ") + kSortNames[std::clamp(ctx.settings.songSort, 0, kSortCount - 1)], 274, 11,
+                 0.4f, theme::text);
 
     // Footer, like lazer's: Mods, Random, Multi, Get (beatmap listing), Options, and Play.
     rect(0, kCarouselBottom, kBottomWidth, kScreenHeight - kCarouselBottom, Rgba(0, 0, 0, 0.75f));
