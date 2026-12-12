@@ -94,6 +94,24 @@ void testParse() {
     CHECK_NEAR(m.sliderVelocityAt(4000), 1.0, 1e-9);
     CHECK_NEAR(m.sliderVelocityAt(5000), 2.0, 1e-9);
     CHECK_NEAR(m.beatLengthAt(0), 500.0, 1e-9);
+
+    // Kiai flash: 500 ms beats from 0, kiai from 1000.
+    core::Beatmap k;
+    core::TimingPoint a, b;
+    a.time = 0;
+    a.beatLength = 500;
+    b.time = 1000;
+    b.beatLength = -100;
+    b.uninherited = false;
+    b.kiai = true;
+    k.timingPoints = {a, b};
+    CHECK(k.kiaiFlash(400) == 0.0f);                       // the flash for 500 starts at 420, no kiai there
+    CHECK(k.kiaiFlash(950) > 0.0f && k.kiaiFlash(950) < 0.25f); // 1000's flash ramps up from 920
+    CHECK_NEAR(k.kiaiFlash(1000), 0.25f, 1e-6);                  // full at the beat
+    CHECK(k.kiaiFlash(1440) > 0.0f && k.kiaiFlash(1440) < 0.25f);
+    CHECK(k.kiaiFlash(1419) > 0.0f && k.kiaiFlash(1419) < 0.05f); // nearly faded before the next beat
+    core::Beatmap none;
+    CHECK(none.kiaiFlash(1000) == 0.0f);
 }
 
 void testMetadataOnly() {

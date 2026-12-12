@@ -8,6 +8,7 @@
 
 #include "curve.hpp"
 #include "difficulty.hpp"
+#include "easing.hpp"
 
 namespace core {
 namespace {
@@ -504,6 +505,28 @@ const TimingPoint* Beatmap::uninheritedAt(double time) const {
 double Beatmap::beatLengthAt(double time) const {
     const TimingPoint* tp = uninheritedAt(time);
     return tp ? tp->beatLength : 500.0;
+}
+
+float Beatmap::kiaiFlash(double time) const {
+    // KiaiFlash is a BeatSyncedContainer: EarlyActivationMilliseconds 80,
+    // MinimumBeatLength 50; the latest beat's transforms win.
+    constexpr double kEarly = 80, kFade = 80, kOpacity = 0.25;
+    const double now = time + kEarly;
+    const TimingPoint* tp = uninheritedAt(now);
+    if (!tp || !(tp->beatLength > 0) || !std::isfinite(tp->beatLength)) return 0.0f;
+    double beatLength = tp->beatLength;
+    while (beatLength < 50) beatLength *= 2;
+    double beat = tp->time + std::floor((now - tp->time) / beatLength) * beatLength;
+    bool kiai = false; // the effect point at that beat
+    for (const auto& p : timingPoints) {
+        if (p.time > beat) break;
+        kiai = p.kiai;
+    }
+    if (!kiai) return 0.0f;
+    double elapsed = now - beat; // since the flash began, 80 ms before the beat
+    if (elapsed < kEarly) return static_cast<float>(kOpacity * applyEasing(13, elapsed / kEarly)); // OutQuint
+    double k = (elapsed - kEarly) / std::max(kFade, beatLength - kFade);
+    return k >= 1.0 ? 0.0f : static_cast<float>(kOpacity * (1.0 - applyEasing(16, k))); // OutSine
 }
 
 double Beatmap::sliderVelocityAt(double time) const {

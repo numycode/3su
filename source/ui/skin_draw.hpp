@@ -14,6 +14,9 @@ namespace ui::look {
 
 // A hit circle (or slider head) waiting to be hit.
 void hitCircle(core::Vec2 s, float r, Rgba combo, float alpha, int number, bool sliderHead);
+// Kiai flash over a waiting circle (Argon: combo colour, Triangles: white),
+// `flash` from Beatmap::kiaiFlash times the circle's alpha. Legacy skins: none.
+void kiaiFlash(core::Vec2 s, float r, Rgba combo, float flash);
 // The circle's hit animation, `ms` after the hit. False once finished.
 bool hitCircleHit(core::Vec2 s, float r, Rgba combo, double ms);
 // A missed circle fading out, `ms` after the miss. False once finished.

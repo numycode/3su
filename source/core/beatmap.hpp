@@ -164,6 +164,9 @@ struct Beatmap {
     const TimingPoint* uninheritedAt(double time) const;
     double sliderVelocityAt(double time) const; // SV multiplier (1.0 = no change)
     double beatLengthAt(double time) const;
+    // Lazer's KiaiFlash on hit circles: the flash alpha (0..0.25) at `time`,
+    // fading in 80 ms before each kiai beat and out over the rest of it.
+    float kiaiFlash(double time) const;
 };
 
 struct ParseOptions {

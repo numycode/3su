@@ -525,6 +525,7 @@ void PlayScreen::drawPlayfield(AppContext&) {
     const auto& d = game_.difficulty();
     const float r = static_cast<float>(d.radius) * kScale;
     const double t = now_;
+    const float kiai = map_.kiaiFlash(t);
     const bool hidden = mods_.has(core::Mod::Hidden);
 
     // Playfield frame.
@@ -607,6 +608,7 @@ void PlayScreen::drawPlayfield(AppContext&) {
             // Head circle until it is hit or missed.
             if (!s.headJudged) {
                 look::hitCircle(sp, r, combo, circleAlpha, o.comboNumber, true);
+                look::kiaiFlash(sp, r, combo, kiai * circleAlpha);
                 float approach = 1.0f + 3.0f * (1.0f - clamp01((t - appear) / d.preempt));
                 if (!hidden) look::approach(sp, r, approach, combo, fadeIn);
             } else if (s.headHit) {
@@ -618,6 +620,7 @@ void PlayScreen::drawPlayfield(AppContext&) {
         // Circle.
         if (s.result == core::Judgement::None) {
             look::hitCircle(sp, r, combo, circleAlpha, o.comboNumber, false);
+            look::kiaiFlash(sp, r, combo, kiai * circleAlpha);
             float approach = 1.0f + 3.0f * (1.0f - clamp01((t - appear) / d.preempt));
             if (!hidden) look::approach(sp, r, approach, combo, fadeIn);
         } else if (s.result != core::Judgement::Miss) {

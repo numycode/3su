@@ -296,6 +296,15 @@ void hitCircle(Vec2 s, float r, Rgba combo, float alpha, int number, bool slider
     else legacyCircle(s, r, combo, alpha, number, sliderHead);
 }
 
+void kiaiFlash(Vec2 s, float r, Rgba combo, float flash) {
+    if (flash <= 0.0f) return;
+    SkinKind k = skin().kind();
+    if (!isArgon(k) && k != SkinKind::Triangles) return; // shortcut: legacy skins' kiai flash is not ported
+    setAdditive(true);
+    circle(s.x, s.y, r, (isArgon(k) ? combo : Rgba()).withAlpha(flash));
+    setAdditive(false);
+}
+
 bool hitCircleHit(Vec2 s, float r, Rgba combo, double ms) {
     if (ms < 0.0) return true;
     SkinKind k = skin().kind();
