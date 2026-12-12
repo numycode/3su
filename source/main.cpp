@@ -153,6 +153,7 @@ int main(int, char**) {
     ctx.audioOk = platform::audioSystemInit();
     platform::ensureDirectories();
     ctx.settings.load();
+    platform::loadRecords(ctx.records);
     platform::Sfx::get().setVolume(ctx.settings.effectVolume);
     importWithProgress(ctx); // also imports .osk skins
     ui::applySkinSetting(ctx.settings.skin);
@@ -269,6 +270,7 @@ int main(int, char**) {
     multi.shutdown();
     platform::stopSockets();
     ctx.settings.save();
+    platform::saveRecords(ctx.records); // map offsets changed since the last play
     ctx.input.stop();
     ctx.music.close();
     platform::Sfx::get().stopAll();

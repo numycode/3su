@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "beatmap.hpp"
+#include "records.hpp"
 
 namespace platform {
 
@@ -15,6 +16,7 @@ namespace platform {
 extern const char* const kDataDir;
 extern const char* const kSongsDir;
 extern const char* const kSettingsPath;
+extern const char* const kRecordsPath;
 extern const char* const kImportedDir; // archives go here after a successful import
 extern const char* const kCachePath;   // song metadata cache
 extern const char* const kSkinsDir;   // one folder per imported skin; .osk archives go here
@@ -34,6 +36,11 @@ struct SongEntry {
     std::string displayTitle() const;
     std::string displayArtist() const;
 };
+
+// core::Records key of a map: its .osu path inside the songs folder.
+std::string recordKey(const SongEntry& song);
+void loadRecords(core::Records& records);
+bool saveRecords(const core::Records& records); // via a temporary file, so a power cut keeps the old one
 
 struct ScanResult {
     std::vector<SongEntry> songs;

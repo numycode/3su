@@ -101,6 +101,7 @@ bool PlayScreen::load(AppContext& ctx, const platform::SongEntry& song, std::str
     }
     if (!core::parseBeatmap(text, map_, error)) return false;
     multi_ = ctx.multiPlay.active;
+    mapOffsetMs_ = ctx.records.offset(platform::recordKey(song));
     quitAskTick_ = 0;
     mods_ = core::ModSet::fromBits(multi_ ? ctx.multiPlay.mods : ctx.settings.mods);
     setPlayfieldScale(ctx.settings.playfieldScalePercent);
@@ -255,7 +256,7 @@ void PlayScreen::playHitSounds() {
 
 double PlayScreen::gameTimeAt(u64 tick, const AppContext& ctx) const {
     // The offset is real time (output latency); in song time it scales with the rate.
-    return clock_.at(tick) - ctx.settings.audioOffsetMs * mods_.rate();
+    return clock_.at(tick) - (ctx.settings.audioOffsetMs + mapOffsetMs_) * mods_.rate();
 }
 
 bool PlayScreen::canSkip() const { return !multi_ && map_.firstObjectTime() - game_.difficulty().preempt - now_ > 3000.0; }

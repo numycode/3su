@@ -237,10 +237,13 @@ ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
         platform::Sfx::get().play("menu-select");
     }
     if (in.down & KEY_Y) randomSet(ctx);
-    if (in.repeat & (KEY_L | KEY_R)) {
+    if ((in.repeat & (KEY_L | KEY_R)) && !songs.empty()) {
+        // This map's own offset (lazer's beatmap offset); the global one is in Settings.
         int d = (in.repeat & KEY_L) ? -5 : 5;
-        ctx.settings.audioOffsetMs = std::clamp(ctx.settings.audioOffsetMs + d, -300, 300);
+        std::string key = platform::recordKey(songs[static_cast<size_t>(ctx.selected)]);
+        ctx.records.setOffset(key, ctx.records.offset(key) + d);
         offsetTick_ = svcGetSystemTick();
+        recordsDirty_ = true;
     }
 
     bool play = (in.down & KEY_A) != 0;
@@ -316,6 +319,8 @@ ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
     if (play && !songs.empty()) {
         ctx.settings.lastSong = songs[static_cast<size_t>(ctx.selected)].osuPath;
         ctx.settings.save();
+        if (recordsDirty_) platform::saveRecords(ctx.records);
+        recordsDirty_ = false;
         return ScreenId::Play;
     }
     return ScreenId::SongSelect;
@@ -400,12 +405,21 @@ void SongSelectScreen::draw(AppContext& ctx) {
         statBar(bx, 206, "AR", ds.ar, base.ar, theme::accent.fade(e));
 
         if (!mods.empty()) drawModTags(mods, 222.0f, 206.0f, 0.95f);
+
+        // Local best on this map.
+        if (const core::MapRecord* best = ctx.records.find(platform::recordKey(s)); best && best->played()) {
+            text("your best", 392, 150, 0.38f, theme::textDim.fade(e), Align::Right);
+            text(formatScore(best->score), 392, 162, 0.55f, theme::text.fade(e), Align::Right);
+            std::snprintf(buf, sizeof(buf), "%.2f%%  %s", best->accuracy / 100.0, best->rank.c_str());
+            text(buf, 392, 180, 0.42f, theme::meh.fade(e), Align::Right);
+        }
     }
     // Offset toast (L/R).
     if (offsetTick_ && msSince(offsetTick_) < 1500.0) {
         float a = 1.0f - clamp01(static_cast<float>((msSince(offsetTick_) - 1100.0) / 400.0));
         roundRect(286, 26, 108, 20, 6, Rgba(0, 0, 0, 0.7f * a));
-        std::snprintf(buf, sizeof(buf), "offset %+d ms", ctx.settings.audioOffsetMs);
+        std::snprintf(buf, sizeof(buf), "map offset %+d ms",
+                      songs.empty() ? 0 : ctx.records.offset(platform::recordKey(songs[static_cast<size_t>(ctx.selected)])));
         textCentered(buf, 340, 36, 0.42f, theme::text.fade(a));
     }
 

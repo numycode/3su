@@ -47,6 +47,7 @@ struct PlayResult {
 
 struct AppContext {
     platform::Settings settings;
+    core::Records records;      // best scores and per-map offsets (records.tsv)
     platform::ScanResult library;
     platform::AudioStream music;
     platform::InputSampler input;
@@ -145,6 +146,7 @@ private:
     float dragStartX_ = 0, dragStartY_ = 0, dragLastY_ = 0, dragScroll0_ = 0, dragMoved_ = 0;
     u64 enterTick_ = 0;
     u64 offsetTick_ = 0;        // last L/R offset change, for the toast
+    bool recordsDirty_ = false; // a map offset changed since records.tsv was saved
     u32 random_ = 0x3517u;
     u64 selectTick_ = 0;
     bool previewPending_ = false;
@@ -214,6 +216,7 @@ private:
     bool stylusDown_ = false;
     size_t soundedResults_ = 0; // results already given their hit sounds
     int soundCombo_ = 0;
+    int mapOffsetMs_ = 0; // this map's own offset, on top of the global one
     std::vector<look::FollowAnim> follow_; // per object (sliders use theirs)
     std::vector<bool> followTracking_;
 };
@@ -243,6 +246,7 @@ public:
 private:
     u64 enterTick_ = 0;
     bool rankSound_ = false;
+    bool newBest_ = false; // this play is the map's new best (records)
 };
 
 } // namespace ui

@@ -46,6 +46,7 @@ source/core/          platform-free logic, built for both the host and the 3DS
   triangles             Triangles-skin circle particles, clipping to a disc
   skin_config           skin kinds, skin.ini, combo colours, sound lookup order
   md5                   beatmap hashes (multiplayer map matching)
+  records               local best scores and per-map offsets (records.tsv)
   json                  small JSON reader for web answers (limited, untrusted input)
   listing               Mino search/download URLs, search parsing, archive names
   netplay               core::net: wire format, Room, Session, Transport
@@ -81,7 +82,8 @@ The 3DS Makefile builds `source source/core source/platform source/ui`;
 
 SD paths: `sdmc:/3ds/3su/` holds `songs/` (drop `.osz` here), `skins/`
 (`.osk` here; imported to `skins/imported`), `skin/` (Classic override
-sprites) and `settings.ini`.
+sprites), `settings.ini` and `records.tsv` (best score and offset per map,
+keyed by the `.osu` path inside `songs/`; renaming a folder loses them).
 
 ## Build and test
 
@@ -193,6 +195,9 @@ the binary and a systemd unit (example in `server/README.md`).
   Publishing a release or submitting to Universal-DB needs numycode's own
   yes, and Universal-DB forbids LLM-written submissions, so numycode writes
   those.
+- Local scores: the best non-failed, non-autoplay play per map shows in
+  song select ("your best") and as NEW BEST on results. L/R in song select
+  now change the map's own offset; the global one is in Settings.
 - DT/HT music goes through `core::TimeStretch` (NC still changes the DSP
   rate). Untested on hardware: CPU cost on an Old 3DS, sound quality, and
   sync (the stretched position is the nominal one, off by up to ~10 ms).

@@ -35,9 +35,20 @@ double msSince(u64 tick) { return (svcGetSystemTick() - tick) / static_cast<doub
 
 } // namespace
 
-void ResultsScreen::enter(AppContext&) {
+void ResultsScreen::enter(AppContext& ctx) {
     enterTick_ = svcGetSystemTick();
     rankSound_ = false;
+    // Keep the best play on each map (not autoplay, not failed).
+    const PlayResult& r = ctx.lastResult;
+    newBest_ = false;
+    if (!r.autoplay && !r.failed && ctx.selected >= 0 &&
+        ctx.selected < static_cast<int>(ctx.library.songs.size())) {
+        const auto& song = ctx.library.songs[static_cast<size_t>(ctx.selected)];
+        newBest_ = ctx.records.submit(platform::recordKey(song), r.score.score,
+                                      static_cast<int>(std::lround(r.score.accuracy * 10000)), r.score.maxCombo,
+                                      core::rankName(r.score.rank()), r.mods.bits());
+        if (newBest_) platform::saveRecords(ctx.records);
+    }
 }
 
 ScreenId ResultsScreen::update(AppContext& ctx, const FrameInput& in) {
@@ -148,6 +159,11 @@ void ResultsScreen::draw(AppContext& ctx) {
         roundRect(tx, 180, 64, 20, 5, Rgba::hex(0x66ccff));
         textCentered("AUTOPLAY", tx + 32, 190, 0.4f, theme::background);
         tx += 70.0f;
+    }
+    if (newBest_) {
+        roundRect(tx, 180, 70, 20, 5, theme::meh);
+        textCentered("NEW BEST", tx + 35, 190, 0.4f, theme::background);
+        tx += 76.0f;
     }
     drawModTags(r.mods, tx, 182.0f, 1.0f);
 

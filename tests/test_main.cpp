@@ -27,6 +27,7 @@
 #include "md5.hpp"
 #include "json.hpp"
 #include "listing.hpp"
+#include "records.hpp"
 #include "timestretch.hpp"
 #include "triangles.hpp"
 #include "netplay.hpp"
@@ -1574,6 +1575,28 @@ void testTimeStretch() {
     CHECK(odd.tempo() == 1.0);
 }
 
+void testRecords() {
+    std::printf("records\n");
+    core::Records r;
+    CHECK(r.submit("a/b.osu", 1000, 9500, 100, "S", 0));
+    CHECK(!r.submit("a/b.osu", 900, 10000, 200, "SS", 0)); // lower score: not a best
+    CHECK(r.submit("a/b.osu", 2000, 9000, 50, "A", 8));
+    CHECK(!r.submit("bad\tkey", 1, 1, 1, "D", 0));
+    r.setOffset("a/b.osu", 500);
+    r.setOffset("c.osu", -15);
+    CHECK(r.offset("a/b.osu") == 300 && r.offset("c.osu") == -15 && r.offset("none") == 0);
+    CHECK(r.find("c.osu") && !r.find("c.osu")->played());
+    core::Records back;
+    back.parse(r.serialize());
+    const core::MapRecord* m = back.find("a/b.osu");
+    CHECK(m && m->score == 2000 && m->accuracy == 9000 && m->maxCombo == 50 && m->rank == "A" && m->mods == 8);
+    CHECK(back.offset("c.osu") == -15);
+    // Damaged lines are skipped, numbers clamped.
+    back.parse("x\t1\t2\nk\t5\t99999\t3\tS\t0\t-999\r\nq\tx\t1\t1\tS\t0\t0\nz\t1\t1\t1\tWAT\t0\t0\n");
+    CHECK(!back.find("x") && !back.find("q") && !back.find("z"));
+    CHECK(back.find("k") && back.find("k")->accuracy == 10000 && back.find("k")->offsetMs == -300);
+}
+
 void testNetplay() {
     std::printf("netplay\n");
     using namespace core::net;
@@ -1840,6 +1863,7 @@ int main(int argc, char** argv) {
     testMd5();
     testNetplay();
     testTimeStretch();
+    testRecords();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

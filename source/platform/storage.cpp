@@ -17,6 +17,7 @@ namespace platform {
 const char* const kDataDir = "sdmc:/3ds/3su";
 const char* const kSongsDir = "sdmc:/3ds/3su/songs";
 const char* const kSettingsPath = "sdmc:/3ds/3su/settings.ini";
+const char* const kRecordsPath = "sdmc:/3ds/3su/records.tsv";
 const char* const kImportedDir = "sdmc:/3ds/3su/imported";
 const char* const kSkinsDir = "sdmc:/3ds/3su/skins";
 const char* const kCachePath = "sdmc:/3ds/3su/library.cache";
@@ -44,6 +45,25 @@ bool writeTextFile(const std::string& path, const std::string& data) {
     size_t n = std::fwrite(data.data(), 1, data.size(), f);
     std::fclose(f);
     return n == data.size();
+}
+
+std::string recordKey(const SongEntry& song) {
+    std::string prefix = std::string(kSongsDir) + "/";
+    return song.osuPath.compare(0, prefix.size(), prefix) == 0 ? song.osuPath.substr(prefix.size()) : song.osuPath;
+}
+
+void loadRecords(core::Records& records) {
+    std::string text;
+    std::string tmp = std::string(kRecordsPath) + ".tmp";
+    // A save cut off between removing the old file and renaming the new one leaves only the .tmp.
+    if (readTextFile(kRecordsPath, text) || readTextFile(tmp, text)) records.parse(text);
+}
+
+bool saveRecords(const core::Records& records) {
+    std::string tmp = std::string(kRecordsPath) + ".tmp";
+    if (!writeTextFile(tmp, records.serialize())) return false;
+    std::remove(kRecordsPath);
+    return std::rename(tmp.c_str(), kRecordsPath) == 0;
 }
 
 void ensureDirectories() {
