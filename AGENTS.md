@@ -198,6 +198,9 @@ the binary and a systemd unit (example in `server/README.md`).
 - Local scores: the best non-failed, non-autoplay play per map shows in
   song select ("your best") and as NEW BEST on results. L/R in song select
   now change the map's own offset; the global one is in Settings.
+- Calibration is lazer's "use last play": Y on Settings > Audio offset sets
+  the global offset from the last play's mean hit error (10+ hits, not
+  autoplay). There is no separate tap-along screen.
 - DT/HT music goes through `core::TimeStretch` (NC still changes the DSP
   rate). Untested on hardware: CPU cost on an Old 3DS, sound quality, and
   sync (the stretched position is the nominal one, off by up to ~10 ms).

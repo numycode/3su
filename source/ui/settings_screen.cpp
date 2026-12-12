@@ -56,7 +56,9 @@ const Item kItems[kItemCount] = {
      "built-in sounds.",
      Kind::Slider},
     {"Audio", "Audio offset",
-     "Positive values judge notes later. Raise it if you hit late on beat, lower it if you hit early.", Kind::Slider},
+     "Positive values judge notes later. Raise it if you hit late on beat, lower it if you hit early. After a play, "
+     "Y sets it from how early or late you hit on average. Each map can add its own with L/R in song select.",
+     Kind::Slider},
     {"Gameplay", "Playfield size",
      "How much of the bottom screen the playfield fills. Bigger is easier to aim; smaller keeps edge notes on screen.",
      Kind::Slider},
@@ -199,6 +201,22 @@ void SettingsScreen::stepSkin(AppContext& ctx, int dir) {
     platform::Sfx::get().play("normal-hitnormal"); // the new skin's hit sound
 }
 
+namespace {
+
+// Lazer's "calibrate using last play": the offset that would have centred the
+// last play's hits (at least 10 of them, not autoplay). False if there is none.
+bool offsetFromLastPlay(const AppContext& ctx, int& offset, double& meanMs) {
+    const PlayResult& r = ctx.lastResult;
+    if (r.autoplay || r.hitOffsets.size() < 10) return false;
+    double sum = 0;
+    for (double o : r.hitOffsets) sum += o;
+    meanMs = sum / static_cast<double>(r.hitOffsets.size()) / r.mods.rate(); // song ms -> real ms
+    offset = std::clamp(static_cast<int>(std::lround((ctx.settings.audioOffsetMs + meanMs) / 5.0)) * 5, -300, 300);
+    return true;
+}
+
+} // namespace
+
 ScreenId SettingsScreen::update(AppContext& ctx, const FrameInput& in) {
     auto& s = ctx.settings;
     float before = s.musicVolume, effectBefore = s.effectVolume;
@@ -215,6 +233,13 @@ ScreenId SettingsScreen::update(AppContext& ctx, const FrameInput& in) {
     if (item.kind == Kind::Choice) {
         if (in.down & (kMenuLeft | KEY_L)) stepSkin(ctx, -1);
         if (in.down & (kMenuRight | KEY_R | KEY_A)) stepSkin(ctx, +1);
+    }
+    int calibrated;
+    double mean;
+    if (cursor_ == kAudioOffset && (in.down & KEY_Y) && offsetFromLastPlay(ctx, calibrated, mean)) {
+        s.audioOffsetMs = calibrated;
+        ctx.lastResult.hitOffsets.clear(); // used up until the next play
+        sfx.play("menu-confirm");
     }
     bool leave = (in.down & (KEY_B | KEY_START)) != 0;
     if (in.down & KEY_A) {
@@ -295,6 +320,20 @@ void SettingsScreen::draw(AppContext& ctx) {
             pos = sp + 1;
         }
         if (!line.empty()) text(line, 16, y, 0.5f, theme::textDim);
+    }
+    if (cursor_ == kAudioOffset) {
+        int calibrated;
+        double mean;
+        char line[96];
+        if (offsetFromLastPlay(ctx, calibrated, mean)) {
+            std::snprintf(line, sizeof(line), "Last play: %.0f ms %s on average.", std::fabs(mean),
+                          mean >= 0 ? "late" : "early");
+            text(line, 16, 180, 0.5f, theme::text);
+            std::snprintf(line, sizeof(line), "Y: set the offset to %+d ms", calibrated);
+            text(line, 16, 200, 0.5f, theme::accent);
+        } else {
+            text("Play a map to calibrate from it.", 16, 190, 0.45f, theme::textDim);
+        }
     }
     if (cursor_ == kSkin) {
         // A preview of the skin: a circle with its approach circle, a short
