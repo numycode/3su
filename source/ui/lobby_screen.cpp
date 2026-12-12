@@ -1,6 +1,6 @@
 // Multiplayer lobby, after lazer's multiplayer screens: host or join a room
-// over local wireless, pick the map (host), get ready, start together, and
-// see everyone's results. The room list and the room are on the touch
+// over local wireless or online through a 3su relay server, pick the map
+// (host), get ready, start together, and see everyone's results. The room list and the room are on the touch
 // screen; the map and the scoreboard on the top screen.
 
 #include <algorithm>
@@ -12,6 +12,7 @@
 #include "mod_select.hpp"
 #include "screens.hpp"
 #include "sfx.hpp"
+#include "relay.hpp"
 
 namespace ui {
 namespace {
@@ -27,7 +28,9 @@ void button(const Box& b, const char* label, Rgba fill, Rgba fg, float textScale
 }
 
 constexpr float kFooterY = 204.0f;
-const Box kMenuButtons[3] = {{40, 46, 240, 40}, {40, 96, 240, 40}, {40, 146, 240, 40}};
+constexpr int kMenuCount = 4;
+const Box kMenuButtons[kMenuCount] = {{40, 22, 240, 38}, {40, 68, 240, 38}, {40, 114, 240, 38}, {40, 160, 240, 38}};
+const Box kPrivateToggle{196, 2, 120, 24};
 const Box kLeftButton{4, 208, 100, 28};
 const Box kMidButton{108, 208, 100, 28};
 const Box kRightButton{212, 208, 104, 28};
@@ -43,6 +46,21 @@ const char* stateLabel(const core::net::Player& p, core::net::Phase phase) {
     case PlayerState::Quit: return "quit";
     default: return "watching";
     }
+}
+
+// The system keyboard (blocks until the player is done). False on cancel.
+bool askText(const char* hint, const std::string& initial, size_t maxLen, std::string& out, bool code) {
+    SwkbdState kb;
+    swkbdInit(&kb, SWKBD_TYPE_NORMAL, 2, static_cast<int>(maxLen));
+    swkbdSetHintText(&kb, hint);
+    swkbdSetInitialText(&kb, initial.c_str());
+    swkbdSetValidation(&kb, SWKBD_NOTEMPTY_NOTBLANK, 0, 0);
+    if (code) swkbdSetFeatures(&kb, SWKBD_PREDICTIVE_INPUT);
+    char buf[256] = {};
+    SwkbdButton b = swkbdInputText(&kb, buf, sizeof(buf));
+    if (b != SWKBD_BUTTON_CONFIRM) return false;
+    out = buf;
+    return true;
 }
 
 std::string formatAcc(uint16_t acc) {
@@ -87,6 +105,9 @@ void LobbyScreen::enter(AppContext& ctx) {
         // Coming back from results: the host opens the room for the next map.
         core::net::Session* s = ctx.multi->session();
         if (s->isHost() && s->room().phase == core::net::Phase::Results) s->backToLobby();
+    } else if (ctx.multi && ctx.multi->onlineState() == platform::RelayLink::State::Online) {
+        view_ = View::Online;
+        listAsked_ = 0.0;
     } else {
         view_ = View::Menu;
     }
@@ -98,19 +119,21 @@ ScreenId LobbyScreen::update(AppContext& ctx, const FrameInput& in) {
     std::string closed = mp.takeClosedReason();
     if (!closed.empty()) {
         message_ = closed;
-        view_ = View::Menu;
+        // An online room closing leaves us on the server's room list.
+        view_ = mp.onlineState() == platform::RelayLink::State::Online ? View::Online : View::Menu;
+        listAsked_ = 0.0;
         sfx.play("menu-back");
     }
 
     switch (view_) {
     case View::Menu: {
         int before = cursor_;
-        if (in.repeat & kMenuUp) cursor_ = (cursor_ + 2) % 3;
-        if (in.repeat & kMenuDown) cursor_ = (cursor_ + 1) % 3;
+        if (in.repeat & kMenuUp) cursor_ = (cursor_ + kMenuCount - 1) % kMenuCount;
+        if (in.repeat & kMenuDown) cursor_ = (cursor_ + 1) % kMenuCount;
         int choice = (in.down & KEY_A) ? cursor_ : -1;
-        if (in.down & KEY_B) choice = 2;
+        if (in.down & KEY_B) choice = 3;
         if (in.touch.down)
-            for (int i = 0; i < 3; ++i)
+            for (int i = 0; i < kMenuCount; ++i)
                 if (kMenuButtons[i].contains(in.touch.x, in.touch.y)) choice = i;
         if (cursor_ != before) sfx.play("menu-hover");
         if (choice == 0) {
@@ -134,7 +157,150 @@ ScreenId LobbyScreen::update(AppContext& ctx, const FrameInput& in) {
                 message_ = error;
             }
         } else if (choice == 2) {
+            std::string address = ctx.settings.relayServer;
+            if (address.empty()) {
+                // Friends run their own relay (server/ in the repository).
+                if (!askText("Relay server (host or host:port)", "", 128, address, false)) break;
+                std::string h;
+                uint16_t port = 0;
+                if (!core::relay::parseServerAddress(address, h, port)) {
+                    message_ = "That is not a server address.";
+                    break;
+                }
+                ctx.settings.relayServer = address;
+                ctx.settings.save();
+            }
+            std::string error;
+            if (mp.connectOnline(address, name_, &error)) {
+                sfx.play("menu-select");
+                message_.clear();
+                view_ = View::Connecting;
+                cursor_ = 0;
+            } else {
+                message_ = error;
+            }
+        } else if (choice == 3) {
             return ScreenId::SongSelect;
+        }
+        break;
+    }
+    case View::Connecting:
+    case View::Waiting: {
+        using LS = platform::RelayLink::State;
+        if (in.down & KEY_B) {
+            mp.disconnectOnline();
+            view_ = View::Menu;
+            cursor_ = 2;
+            break;
+        }
+        if (mp.inRoom()) {
+            sfx.play("menu-confirm");
+            view_ = View::Room;
+            cursor_ = 0;
+            break;
+        }
+        if (mp.onlineState() == LS::Failed) {
+            message_ = mp.takeOnlineError();
+            mp.disconnectOnline();
+            view_ = View::Menu;
+            cursor_ = 2;
+            break;
+        }
+        if (view_ == View::Connecting && mp.onlineState() == LS::Online) {
+            mp.refreshOnlineRooms();
+            listAsked_ = Multiplayer::nowMs();
+            view_ = View::Online;
+            cursor_ = 0;
+            break;
+        }
+        if (view_ == View::Waiting && !mp.onlinePending()) {
+            std::string e = mp.takeOnlineError();
+            message_ = e.empty() ? std::string("Could not get into the room.") : e;
+            view_ = View::Online;
+        }
+        break;
+    }
+    case View::Online: {
+        if (mp.onlineState() != platform::RelayLink::State::Online) {
+            message_ = mp.takeOnlineError();
+            if (message_.empty()) message_ = "Lost the connection to the server.";
+            mp.disconnectOnline();
+            view_ = View::Menu;
+            cursor_ = 2;
+            break;
+        }
+        std::string err = mp.takeOnlineError();
+        if (!err.empty()) message_ = err;
+        if (Multiplayer::nowMs() - listAsked_ > 3000.0) {
+            mp.refreshOnlineRooms();
+            listAsked_ = Multiplayer::nowMs();
+        }
+        const auto& rooms = mp.onlineRooms();
+        int n = static_cast<int>(rooms.size());
+        if (n > 0) {
+            if (in.repeat & kMenuUp) cursor_ = (cursor_ + n - 1) % n;
+            if (in.repeat & kMenuDown) cursor_ = (cursor_ + 1) % n;
+            cursor_ = std::min(cursor_, n - 1);
+        }
+        int join = (n > 0 && (in.down & KEY_A)) ? cursor_ : -1;
+        bool hostRoom = (in.down & KEY_X) != 0, code = (in.down & KEY_Y) != 0, back = (in.down & KEY_B) != 0;
+        bool server = (in.down & KEY_START) != 0;
+        if (in.down & KEY_SELECT) privateRoom_ = !privateRoom_;
+        if (in.touch.down) {
+            if (kLeftButton.contains(in.touch.x, in.touch.y)) hostRoom = true;
+            else if (kMidButton.contains(in.touch.x, in.touch.y)) code = true;
+            else if (kRightButton.contains(in.touch.x, in.touch.y)) back = true;
+            else if (kPrivateToggle.contains(in.touch.x, in.touch.y)) privateRoom_ = !privateRoom_;
+            else
+                for (int i = 0; i < n; ++i) {
+                    float ry = kListTop + i * kRowH;
+                    if (in.touch.y >= ry && in.touch.y < ry + kRowH - 2 && in.touch.y < kFooterY) join = i;
+                }
+        }
+        if (back) {
+            mp.disconnectOnline();
+            sfx.play("menu-back");
+            view_ = View::Menu;
+            cursor_ = 2;
+            break;
+        }
+        if (server) {
+            std::string address;
+            if (askText("Relay server (host or host:port)", ctx.settings.relayServer, 128, address, false)) {
+                std::string h;
+                uint16_t port = 0;
+                if (!core::relay::parseServerAddress(address, h, port)) {
+                    message_ = "That is not a server address.";
+                } else {
+                    ctx.settings.relayServer = address;
+                    ctx.settings.save();
+                    std::string error;
+                    if (mp.connectOnline(address, name_, &error)) view_ = View::Connecting;
+                    else {
+                        message_ = error;
+                        view_ = View::Menu;
+                    }
+                }
+            }
+            break;
+        }
+        std::string error;
+        bool asked = false;
+        if (hostRoom) {
+            asked = mp.hostOnline(!privateRoom_, &error);
+        } else if (code) {
+            std::string typed;
+            if (askText("Room code", "", core::relay::kCodeLength + 2, typed, true))
+                asked = mp.joinOnline(typed, &error);
+        } else if (join >= 0) {
+            asked = mp.joinOnline(rooms[static_cast<size_t>(join)].code, &error);
+        }
+        if (asked) {
+            sfx.play("menu-select");
+            message_.clear();
+            view_ = View::Waiting;
+        } else if (!error.empty()) {
+            message_ = error;
         }
         break;
     }
@@ -215,10 +381,12 @@ ScreenId LobbyScreen::update(AppContext& ctx, const FrameInput& in) {
             else if (kRightButton.contains(in.touch.x, in.touch.y)) leave = true;
         }
         if (leave) {
+            bool online = mp.isOnline();
             mp.leave();
             mp.takeClosedReason();
             sfx.play("menu-back");
-            view_ = View::Menu;
+            view_ = online ? View::Online : View::Menu;
+            listAsked_ = 0.0;
             cursor_ = 0;
             break;
         }
@@ -259,7 +427,9 @@ void LobbyScreen::draw(AppContext& ctx) {
     rect(0, 0, kTopWidth, 26, Rgba::hex(0x101117, 0.92f));
     text("3su", 10, 3, 0.62f, theme::accent);
     text("multiplayer", 46, 7, 0.45f, theme::textDim);
-    text("local wireless", kTopWidth - 10, 7, 0.42f, theme::textDim, Align::Right);
+    const bool onlineView = view_ == View::Connecting || view_ == View::Online || view_ == View::Waiting ||
+                            (view_ == View::Room && mp.isOnline());
+    text(onlineView ? "online" : "local wireless", kTopWidth - 10, 7, 0.42f, theme::textDim, Align::Right);
 
     if (view_ == View::Room && s) {
         const auto& room = s->room();
@@ -268,7 +438,13 @@ void LobbyScreen::draw(AppContext& ctx) {
         text(ellipsize(roomName, 0.6f, 300), 14, 34, 0.6f, theme::text);
         char buf[48];
         std::snprintf(buf, sizeof(buf), "%d/%d players", static_cast<int>(room.players.size()), core::net::kMaxPlayers);
-        text(buf, kTopWidth - 14, 38, 0.42f, theme::textDim, Align::Right);
+        std::string code = mp.roomCode();
+        if (code.empty()) {
+            text(buf, kTopWidth - 14, 38, 0.42f, theme::textDim, Align::Right);
+        } else {
+            text(buf, kTopWidth - 14, 29, 0.38f, theme::textDim, Align::Right);
+            text("code " + code, kTopWidth - 14, 42, 0.45f, theme::accent, Align::Right);
+        }
         roundRect(10, 60, kTopWidth - 20, 66, 8, theme::surface.fade(0.92f));
         if (room.map.empty()) {
             textCentered(s->isHost() ? "Choose a map (X)" : "Waiting for the host to choose a map", 200, 93, 0.5f,
@@ -298,10 +474,18 @@ void LobbyScreen::draw(AppContext& ctx) {
             }
             textCentered(status, 200, 150, 0.5f, theme::text);
         }
+    } else if (onlineView) {
+        textCentered("Play with friends online", 200, 60, 0.7f, theme::text);
+        textCentered("Through your group's own 3su relay server:", 200, 90, 0.45f, theme::textDim);
+        textCentered(ellipsize(ctx.settings.relayServer, 0.5f, 360), 200, 108, 0.5f, theme::accentAlt);
+        textCentered("Share the room code so friends can join.", 200, 132, 0.45f, theme::textDim);
+        textCentered("START: change server    SELECT: public/private", 200, 150, 0.4f, theme::textDim);
+        text("Your name: " + name_, 14, 210, 0.45f, theme::textDim);
     } else {
-        textCentered("Play with friends nearby", 200, 70, 0.7f, theme::text);
+        textCentered("Play with friends", 200, 70, 0.7f, theme::text);
         textCentered("Every console needs 3su and the same beatmap.", 200, 100, 0.45f, theme::textDim);
-        textCentered("No internet needed: the consoles talk directly.", 200, 118, 0.45f, theme::textDim);
+        textCentered("Nearby: the consoles talk directly, no internet.", 200, 118, 0.45f, theme::textDim);
+        textCentered("Online: through a relay server you run yourselves.", 200, 136, 0.45f, theme::textDim);
         text("Your name: " + name_, 14, 210, 0.45f, theme::textDim);
     }
     if (!message_.empty()) {
@@ -313,8 +497,8 @@ void LobbyScreen::draw(AppContext& ctx) {
     beginBottom(theme::background);
     switch (view_) {
     case View::Menu: {
-        const char* labels[3] = {"Host a room", "Join a room", "Back"};
-        for (int i = 0; i < 3; ++i) {
+        const char* labels[kMenuCount] = {"Host nearby", "Join nearby", "Online", "Back"};
+        for (int i = 0; i < kMenuCount; ++i) {
             const Box& b = kMenuButtons[i];
             bool sel = i == cursor_;
             roundRect(b.x, b.y, b.w, b.h, 8, sel ? theme::surfaceHigh : theme::surface);
@@ -327,6 +511,40 @@ void LobbyScreen::draw(AppContext& ctx) {
         textCentered("Searching for rooms", 160, 100, 0.6f, theme::text);
         float a = static_cast<float>(std::fmod(t / 1000.0, 1.0)) * 6.2832f;
         arc(160, 140, 14, 3, a, 4.2f, theme::accent, 24);
+        break;
+    }
+    case View::Connecting:
+    case View::Waiting: {
+        const char* what = view_ == View::Connecting ? "Connecting to the server" : "Opening the room";
+        textCentered(what, 160, 100, 0.6f, theme::text);
+        float a = static_cast<float>(std::fmod(t / 1000.0, 1.0)) * 6.2832f;
+        arc(160, 140, 14, 3, a, 4.2f, theme::accent, 24);
+        textCentered("B: cancel", 160, 190, 0.42f, theme::textDim);
+        break;
+    }
+    case View::Online: {
+        const auto& rooms = mp.onlineRooms();
+        text("Open rooms", 10, 6, 0.5f, theme::accent);
+        button(kPrivateToggle, privateRoom_ ? "Private room" : "Public room", theme::surface,
+               privateRoom_ ? theme::meh : theme::textDim, 0.4f);
+        if (rooms.empty())
+            textCentered("No open rooms. Host one, or join by code.", 160, 100, 0.45f, theme::textDim);
+        for (size_t i = 0; i < rooms.size(); ++i) {
+            float y = kListTop + static_cast<float>(i) * kRowH;
+            if (y + kRowH > kFooterY) break;
+            bool sel = static_cast<int>(i) == cursor_;
+            roundRect(6, y, 308, kRowH - 2, 6, sel ? theme::surfaceHigh : theme::surface);
+            if (sel) rect(6, y + 5, 3, kRowH - 12, theme::accent);
+            text(ellipsize(rooms[i].hostName + "'s room", 0.45f, 200), 16, y + 2, 0.45f, theme::text);
+            text(ellipsize(rooms[i].title, 0.36f, 230), 16, y + 15, 0.36f, theme::textDim);
+            char buf[16];
+            std::snprintf(buf, sizeof(buf), "%d/%d", rooms[i].players, rooms[i].maxPlayers);
+            text(buf, 306, y + 7, 0.45f, theme::textDim, Align::Right);
+        }
+        rect(0, kFooterY, kBottomWidth, kScreenHeight - kFooterY, Rgba(0, 0, 0, 0.75f));
+        button(kLeftButton, "Host (X)", theme::accent, theme::background);
+        button(kMidButton, "Code (Y)", theme::surfaceHigh, theme::text);
+        button(kRightButton, "Back (B)", theme::surfaceHigh, theme::text);
         break;
     }
     case View::Rooms: {

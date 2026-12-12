@@ -3,7 +3,8 @@
 A free and open-source circle-clicking rhythm game for the Nintendo 3DS family
 (homebrew, devkitPro/libctru). It plays standard-mode `.osu` beatmaps that you
 copy to the SD card. You tap circles on the bottom screen with the stylus;
-the top screen shows the HUD. Multiplayer with friends is planned (see the roadmap).
+the top screen shows the HUD. Play with friends nearby over local wireless, or online
+through a small relay server you run yourselves.
 
 3su is an independent project. It is not affiliated with or endorsed by ppy or
 osu!. It ships no beatmaps or music. The default gameplay sounds and hit circle
@@ -43,6 +44,10 @@ Early. Today it has:
   console finds the same beatmap by its MD5 hash, players get ready, and the round
   starts on every console at the same moment. Live scores show during play, and
   everyone's results show afterwards. Up to 8 players.
+- Online rooms through your own relay server (`server/`, see `server/README.md`): host a
+  public or private room, join from the room list or by its six-character code, then
+  play the same way as nearby. Set the server's address the first time you choose
+  Online. 3su never connects to any other online service.
 - Skins, picked in Settings: Argon (the default, as in lazer), Argon Pro and Triangles,
   rebuilt in code after lazer's, and Classic (the legacy sprite skin). Each has its own
   hit circles and hit animation, approach circle, slider body, ball, follow circle, ticks,
@@ -198,7 +203,7 @@ resources/    third-party assets with their own licenses; osu-resources/ is pack
 6. Skins: Argon's kiai flash and Triangles' moving triangles, follow circle animations,
    spinners per skin.
 7. Local multiplayer: spectating, host handover, chat.
-8. Online multiplayer through a small relay server, room codes.
+8. Online multiplayer: room chat, reconnecting after a dropped connection.
 9. PC packer tool: `.osz` to a console-friendly pack (DSP-ADPCM audio, scaled images).
 10. Release builds: `.3dsx` and `.cia`.
 

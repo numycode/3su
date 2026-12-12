@@ -656,6 +656,7 @@ void testSettings() {
     a.showStoryboard = false;
     a.showVideo = false;
     a.skin = "user:My Skin";
+    a.relayServer = "relay.example.net:4000";
     platform::Settings b;
     b.parse(a.serialize());
     CHECK(b.audioOffsetMs == -35);
@@ -667,9 +668,9 @@ void testSettings() {
     CHECK(!b.showHitErrorMeter && !b.showJudgementCounts && !b.showHealthWhenNoFail && !b.buttonsClick);
     CHECK(b.padCursor && !platform::Settings{}.padCursor);
     CHECK(b.backgroundDimPercent == 35 && b.backgroundBlurPercent == 60 && !b.showStoryboard && !b.showVideo);
-    CHECK(b.skin == "user:My Skin");
+    CHECK(b.skin == "user:My Skin" && b.relayServer == a.relayServer);
     platform::Settings defaults;
-    CHECK(defaults.backgroundDimPercent == 70 && defaults.backgroundBlurPercent == 0 && defaults.showStoryboard && defaults.showVideo && defaults.skin == "argon");
+    CHECK(defaults.backgroundDimPercent == 70 && defaults.backgroundBlurPercent == 0 && defaults.showStoryboard && defaults.showVideo && defaults.skin == "argon" && defaults.relayServer.empty());
     platform::Settings clamped;
     clamped.parse("background_dim=250\nbackground_blur=-4\n");
     CHECK(clamped.backgroundDimPercent == 100 && clamped.backgroundBlurPercent == 0);

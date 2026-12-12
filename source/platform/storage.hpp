@@ -105,6 +105,7 @@ struct Settings {
     bool showVideo = true;          // New 3DS only; others keep the still background
     // Skin (core::parseSkinChoice): argon, argon-pro, triangles, classic or user:<folder>.
     std::string skin = "argon";
+    std::string relayServer; // online rooms: "host" or "host:port" of a 3su relay; empty = off
     // Input.
     bool buttonsClick = true;          // face buttons/D-pad/L/R click while the stylus touches
     bool padCursor = false;            // aim with the circle pad, click with buttons (no stylus needed)

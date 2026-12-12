@@ -27,6 +27,68 @@ void Multiplayer::shutdown() {
     }
     leave();
     link_.shutdown();
+    relay_.disconnect();
+    platform::RelayLink::shutdownSockets();
+}
+
+void Multiplayer::resetRoomState() {
+    closedReason_.clear();
+    roomMd5_.clear();
+    roomSong_ = -1;
+    wantReady_ = false;
+    beaconTitle_.clear();
+}
+
+bool Multiplayer::connectOnline(const std::string& address, const std::string& playerName, std::string* error) {
+    if (scanBusy_) return false;
+    leave();
+    link_.shutdown(); // local wireless and the internet do not mix
+    onlineName_ = playerName;
+    onlinePending_ = false;
+    return relay_.connect(address, playerName, error);
+}
+
+void Multiplayer::disconnectOnline() {
+    leave();
+    relay_.disconnect();
+    onlinePending_ = false;
+}
+
+std::string Multiplayer::takeOnlineError() {
+    std::string e = relay_.client().error();
+    if (e.empty() && relay_.state() == platform::RelayLink::State::Failed) e = relay_.error();
+    relay_.client().clearError();
+    return e;
+}
+
+void Multiplayer::refreshOnlineRooms() {
+    if (relay_.state() == platform::RelayLink::State::Online) relay_.client().requestList();
+}
+
+bool Multiplayer::hostOnline(bool isPublic, std::string* error) {
+    if (relay_.state() != platform::RelayLink::State::Online || onlinePending_ || session_) {
+        if (error) *error = "Not connected to the server.";
+        return false;
+    }
+    relay_.client().clearError();
+    relay_.client().createRoom(onlineName_ + "'s room", isPublic);
+    onlinePending_ = true;
+    return true;
+}
+
+bool Multiplayer::joinOnline(const std::string& code, std::string* error) {
+    if (relay_.state() != platform::RelayLink::State::Online || onlinePending_ || session_) {
+        if (error) *error = "Not connected to the server.";
+        return false;
+    }
+    if (!core::relay::validCode(core::relay::normalizeCode(code))) {
+        if (error) *error = "That is not a room code.";
+        return false;
+    }
+    relay_.client().clearError();
+    relay_.client().joinRoom(code);
+    onlinePending_ = true;
+    return true;
 }
 
 double Multiplayer::nowMs() { return static_cast<double>(svcGetSystemTick()) / (SYSCLOCK_ARM11 / 1000.0); }
@@ -47,6 +109,7 @@ void Multiplayer::scanThread(void* arg) {
 
 bool Multiplayer::startScan(std::string* error) {
     if (scanBusy_ || session_) return false;
+    relay_.disconnect();
     if (scanThread_) {
         threadJoin(scanThread_, U64_MAX);
         threadFree(scanThread_);
@@ -70,22 +133,22 @@ bool Multiplayer::startScan(std::string* error) {
 }
 
 std::string Multiplayer::defaultName() {
+    if (!defaultName_.empty()) return defaultName_;
     std::string error;
-    if (!link_.init(&error)) return "Player";
-    std::string name = link_.consoleUserName();
-    return name.empty() ? "Player" : name;
+    std::string name;
+    if (link_.init(&error)) name = link_.consoleUserName();
+    defaultName_ = name.empty() ? "Player" : name;
+    return defaultName_;
 }
 
 bool Multiplayer::host(const std::string& playerName, std::string* error) {
     if (scanBusy_) return false;
     leave();
+    relay_.disconnect();
     if (!link_.init(error) || !link_.host(error)) return false;
     session_ = std::make_unique<core::net::Session>(link_, playerName);
-    closedReason_.clear();
-    roomMd5_.clear();
-    roomSong_ = -1;
-    wantReady_ = false;
-    beaconTitle_.clear();
+    online_ = false;
+    resetRoomState();
     link_.setBeaconInfo(playerName, "");
     return true;
 }
@@ -93,12 +156,11 @@ bool Multiplayer::host(const std::string& playerName, std::string* error) {
 bool Multiplayer::join(size_t roomIndex, const std::string& playerName, std::string* error) {
     if (scanBusy_ || roomIndex >= rooms_.size()) return false;
     leave();
+    relay_.disconnect();
     if (!link_.init(error) || !link_.join(rooms_[roomIndex], error)) return false;
     session_ = std::make_unique<core::net::Session>(link_, playerName);
-    closedReason_.clear();
-    roomMd5_.clear();
-    roomSong_ = -1;
-    wantReady_ = false;
+    online_ = false;
+    resetRoomState();
     return true;
 }
 
@@ -111,7 +173,15 @@ void Multiplayer::leave() {
             closedReason_ = session_->closedReason();
         session_.reset();
     }
-    link_.close();
+    if (online_ || onlinePending_) {
+        // Stay connected to the server, back in its lobby.
+        relay_.client().leaveRoom();
+        relay_.pump(nowMs());
+        online_ = false;
+        onlinePending_ = false;
+    } else {
+        link_.close();
+    }
     roomSong_ = -1;
     roomMd5_.clear();
 }
@@ -145,12 +215,39 @@ void Multiplayer::findRoomSong(const platform::ScanResult& library) {
 }
 
 void Multiplayer::update(const platform::ScanResult& library) {
+    if (relay_.state() != platform::RelayLink::State::Off) {
+        relay_.pump(nowMs());
+        core::relay::Client& c = relay_.client();
+        if (onlinePending_) {
+            if (c.state() == core::relay::Client::State::InRoom) {
+                onlinePending_ = false;
+                online_ = true;
+                session_ = std::make_unique<core::net::Session>(c, onlineName_);
+                resetRoomState();
+            } else if (!c.error().empty() || relay_.state() == platform::RelayLink::State::Failed) {
+                onlinePending_ = false; // the lobby shows takeOnlineError()
+            }
+        }
+    }
     if (!session_) return;
     session_->update(nowMs());
+    if (online_ && relay_.state() == platform::RelayLink::State::Failed && !session_->closed()) {
+        closedReason_ = relay_.error();
+        session_.reset();
+        online_ = false;
+        roomSong_ = -1;
+        roomMd5_.clear();
+        return;
+    }
     if (session_->closed()) {
         closedReason_ = session_->closedReason();
         session_.reset();
-        link_.close();
+        if (online_) {
+            relay_.client().leaveRoom();
+            online_ = false;
+        } else {
+            link_.close();
+        }
         roomSong_ = -1;
         roomMd5_.clear();
         return;
@@ -161,8 +258,14 @@ void Multiplayer::update(const platform::ScanResult& library) {
         std::string title = map.empty() ? std::string() : map.artist + " - " + map.title;
         if (title != beaconTitle_) {
             beaconTitle_ = title;
-            const core::net::Player* me = session_->self();
-            link_.setBeaconInfo(me ? me->name : std::string(), title);
+            if (online_) {
+                const core::net::Player* me = session_->self();
+                std::string listed = title.empty() ? (me ? me->name : std::string()) + "'s room" : title;
+                relay_.client().setTitle(listed);
+            } else {
+                const core::net::Player* me = session_->self();
+                link_.setBeaconInfo(me ? me->name : std::string(), title);
+            }
         }
     } else if (session_->joined()) {
         session_->setReady(wantReady_, roomSong_ >= 0);

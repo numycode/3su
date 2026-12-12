@@ -1,8 +1,8 @@
 #pragma once
 
 // Multiplayer glue between the screens and a core::net::Session: the local
-// wireless link (UDS), the room search, finding the room's beatmap in the
-// library and live scores.
+// wireless link (UDS) or a 3su relay server for online rooms, the room
+// search, finding the room's beatmap in the library and live scores.
 
 #include <3ds.h>
 
@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "netplay.hpp"
+#include "relay_link.hpp"
 #include "score.hpp"
 #include "storage.hpp"
 #include "uds_link.hpp"
@@ -37,6 +38,23 @@ public:
     const std::vector<platform::LanRoom>& rooms() const { return rooms_; }
     const std::string& scanError() const { return scanError_; }
 
+    // ---- Online rooms (a 3su relay server; see server/README.md) ----
+    bool connectOnline(const std::string& address, const std::string& playerName, std::string* error);
+    void disconnectOnline();
+    platform::RelayLink::State onlineState() const { return relay_.state(); }
+    // The last error from the server ("" if none); cleared by the call.
+    std::string takeOnlineError();
+    void refreshOnlineRooms();
+    const std::vector<core::relay::RoomListing>& onlineRooms() const { return relay_.client().rooms(); }
+    bool hostOnline(bool isPublic, std::string* error);
+    bool joinOnline(const std::string& code, std::string* error);
+    // Waiting for the server to put us in a room.
+    bool onlinePending() const { return onlinePending_; }
+    bool isOnline() const { return online_; }
+    // The room code to share with friends ("" outside an online room).
+    std::string roomCode() const { return online_ && session_ ? relay_.client().roomCode() : std::string(); }
+
+    // ---- Local wireless ----
     bool host(const std::string& playerName, std::string* error);
     bool join(size_t roomIndex, const std::string& playerName, std::string* error);
     // Leaves (or closes) the room and the network.
@@ -69,7 +87,14 @@ private:
     static void scanThread(void* arg);
     void findRoomSong(const platform::ScanResult& library);
 
+    void resetRoomState();
+
     platform::UdsLink link_;
+    platform::RelayLink relay_;
+    bool online_ = false;        // the session runs over relay_
+    bool onlinePending_ = false; // asked the server for a room
+    std::string onlineName_;
+    std::string defaultName_;
     std::unique_ptr<core::net::Session> session_;
     std::string closedReason_;
 

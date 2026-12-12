@@ -74,12 +74,14 @@ public:
     void draw(AppContext& ctx);
 
 private:
-    enum class View { Menu, Searching, Rooms, Room };
+    enum class View { Menu, Searching, Rooms, Room, Connecting, Online, Waiting };
     View view_ = View::Menu;
     int cursor_ = 0;
     float scroll_ = 0.0f;
     std::string message_;
     std::string name_;
+    bool privateRoom_ = false;   // online: host rooms off the public list
+    double listAsked_ = 0.0;     // online: when the room list was last requested
 };
 
 class SongSelectScreen {
