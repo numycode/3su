@@ -159,6 +159,10 @@ std::string encode(const Message& m) {
         w.u8(static_cast<uint8_t>(m.state));
         writeScore(w, m.score);
         break;
+    case MsgType::Chat:
+        w.u16(m.from);
+        w.str(m.text, kMaxChatBytes);
+        break;
     case MsgType::Leave:
     case MsgType::Full: break;
     }
@@ -221,6 +225,9 @@ bool decode(const void* data, size_t size, Message& out) {
         m.state = static_cast<PlayerState>(state);
         break;
     }
+    case MsgType::Chat:
+        if (!r.u16(m.from) || !r.str(m.text, kMaxChatBytes)) return false;
+        break;
     case MsgType::Leave:
     case MsgType::Full: break;
     default: return false;
@@ -404,6 +411,20 @@ void Session::handle(uint16_t src, const Message& m, double nowMs) {
             if (m.round == hostRoom_.info().round) hostRoom_.score(src, m.score, m.state);
             break;
         case MsgType::Leave: hostRoom_.leave(src); break;
+        case MsgType::Chat: {
+            if (!hostRoom_.has(src)) break;
+            auto it = std::find_if(lastChat_.begin(), lastChat_.end(), [&](const auto& e) { return e.first == src; });
+            if (it != lastChat_.end() && nowMs - it->second < kChatGapMs) break;
+            if (it == lastChat_.end()) lastChat_.push_back({src, nowMs});
+            else it->second = nowMs;
+            if (!addChat(src, m.text)) break;
+            Message out;
+            out.type = MsgType::Chat;
+            out.from = src;
+            out.text = chat_.back().text;
+            sendTo(kBroadcast, out);
+            break;
+        }
         default: break;
         }
         return;
@@ -424,7 +445,36 @@ void Session::handle(uint16_t src, const Message& m, double nowMs) {
         break;
     case MsgType::Full: closed_ = "The room is full or runs another version of 3su."; break;
     case MsgType::Leave: closed_ = "The host closed the room."; break;
+    case MsgType::Chat: addChat(m.from, m.text); break;
     default: break;
+    }
+}
+
+bool Session::addChat(uint16_t from, const std::string& text) {
+    std::string clean = clampUtf8(text, kMaxChatBytes);
+    for (char& c : clean)
+        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F) c = ' ';
+    size_t a = clean.find_first_not_of(' '), b = clean.find_last_not_of(' ');
+    if (a == std::string::npos) return false;
+    const Player* p = room().find(from);
+    chat_.push_back({from, p ? p->name : std::string("?"), clean.substr(a, b - a + 1)});
+    if (chat_.size() > kChatLines) chat_.erase(chat_.begin());
+    ++chatCount_;
+    return true;
+}
+
+void Session::say(const std::string& text) {
+    if (closed()) return;
+    Message m;
+    m.type = MsgType::Chat;
+    m.from = selfId();
+    m.text = clampUtf8(text, kMaxChatBytes);
+    if (host_) {
+        if (!addChat(selfId(), m.text)) return;
+        m.text = chat_.back().text;
+        sendTo(kBroadcast, m);
+    } else {
+        sendTo(transport_.hostId(), m); // shown once the host sends it back
     }
 }
 

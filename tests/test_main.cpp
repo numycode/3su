@@ -1697,6 +1697,35 @@ void testNetplay() {
         host.backToLobby();
         run(500 * slack);
         CHECK(b.room().phase == Phase::Lobby);
+        if (drop == 0) {
+            // Chat: through the host to everyone, cleaned, rate limited per player.
+            a.say("hi\n there");
+            run(100);
+            CHECK(b.chat().size() == 1 && b.chat()[0].name == "Alice" && b.chat()[0].text == "hi  there");
+            CHECK(a.chat().size() == 1 && host.chat().size() == 1);
+            a.say("too fast");
+            run(100);
+            CHECK(b.chat().size() == 1);
+            host.say("   ");
+            run(100);
+            CHECK(host.chatCount() == 1);
+            host.say(std::string(300, 'x'));
+            run(100);
+            CHECK(b.chat().size() == 2 && b.chat()[1].text.size() == kMaxChatBytes && b.chat()[1].from == 1);
+            for (int i = 0; i < 12; ++i) {
+                b.say("spam");
+                run(1100);
+            }
+            CHECK(a.chat().size() == Session::kChatLines && a.chatCount() == 14);
+        }
+        Message chat;
+        chat.type = MsgType::Chat;
+        chat.from = 7;
+        chat.text = "yo";
+        Message back;
+        std::string wire = encode(chat);
+        CHECK(decode(wire.data(), wire.size(), back) && back.from == 7 && back.text == "yo");
+        CHECK(!decode(wire.data(), wire.size() - 1, back));
         // A player whose console drops is removed; the host leaving closes the room.
         bl.drop();
         run(300);

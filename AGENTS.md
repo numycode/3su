@@ -128,6 +128,8 @@ container was blocked, so hardware testing is done by numycode on a New 2DS XL.
   lead-in so time zero is the same everywhere. In a round the music never
   starts in `PlayScreen::restart`; it starts when the clock reaches that zero.
 - Consoles match the room's map by metadata first, then MD5 of the `.osu`.
+- Chat (lobby, Y): players send a line to the host, which cleans it, drops
+  lines faster than one a second per player, and sends it to everyone.
 - Relay frames are `[u16 LE length][type][fields]`, max 4096 bytes; game
   packets max 1400. The relay is a plain forwarder. Node 1 is the host, and
   the room closes when the host leaves.
@@ -160,7 +162,7 @@ the binary and a systemd unit (example in `server/README.md`).
 - Video: MVD access from the Homebrew Launcher, colour/byte order, scaling
   above 512 px, B-frame order, sync and seeking.
 - All skin visuals (kiai flash, follow-circle animations, circle triangles, Argon spinner), `.osk` import on SD, skin preview performance.
-- UDS: host/scan/join, beacon data, peers, timeouts, start sync (also on a
+- UDS: host/scan/join, chat, beacon data, peers, timeouts, start sync (also on a
   map with no lead-in, where the music now waits for the shared zero),
   8 players.
 - Online: soc init, DNS and connect on Wi-Fi, room list, code entry with the
@@ -177,8 +179,8 @@ the binary and a systemd unit (example in `server/README.md`).
   damping, per-spin flash, bonus or SPM counter yet), the legacy skins' kiai flash (Argon and
   Triangles have theirs), triangles in the Triangles hit explosion. Legacy follow-circle
   press animation isn't shortened near the slider end (`shortcut:`).
-- Multiplayer: no chat, no reconnect after a drop, no spectating or host
-  handover.
+- Multiplayer: no reconnect after a drop, no spectating or host handover.
+  Chat lines are sent once (a lost UDS frame loses the line).
 - Beatmap listing: no status/star filters, no fallback mirror (osu.direct,
   Sayobot) yet.
 - Release and Universal Updater listing: prepared, not done (RELEASING.md).

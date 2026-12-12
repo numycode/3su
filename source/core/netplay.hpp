@@ -22,6 +22,7 @@ constexpr int kMaxPlayers = 8;
 constexpr uint16_t kBroadcast = 0xFFFF;
 constexpr size_t kMaxNameBytes = 20;
 constexpr size_t kMaxTextBytes = 80;  // map title, artist, difficulty name
+constexpr size_t kMaxChatBytes = 100;
 
 enum class Phase : uint8_t { Lobby = 0, Playing = 1, Results = 2 };
 enum class PlayerState : uint8_t { Idle = 0, Playing = 1, Finished = 2, Failed = 3, Quit = 4 };
@@ -71,6 +72,7 @@ enum class MsgType : uint8_t {
     Score = 5, // player -> host: live score and state
     Leave = 6, // either way: leaving (host: room closed)
     Full = 7,  // host -> player: no room (full, or a different version)
+    Chat = 8,  // player -> host: a line; host -> all: the line and who said it
 };
 
 struct Message {
@@ -83,6 +85,13 @@ struct Message {
     uint32_t delayMs = 0;               // Start
     LiveScore score;                    // Score
     PlayerState state = PlayerState::Idle; // Score
+    uint16_t from = 0;                  // Chat (from the host; players' own is ignored)
+    std::string text;                   // Chat
+};
+
+struct ChatLine {
+    uint16_t from = 0;
+    std::string name, text;
 };
 
 // Bytes on the wire: "3S", version, type, then the fields. Strings are cut
@@ -174,6 +183,13 @@ public:
     void setReady(bool ready, bool hasMap);
     void sendScore(const LiveScore& s, PlayerState state, double nowMs, bool force = false);
     void leave();
+    // Chat in the room. Control characters become spaces; blank lines are dropped.
+    // shortcut: lines are sent once, so on local wireless a lost frame loses the line.
+    void say(const std::string& text);
+    const std::vector<ChatLine>& chat() const { return chat_; } // oldest first, the last kChatLines
+    uint32_t chatCount() const { return chatCount_; }             // lines ever received, to spot new ones
+    static constexpr size_t kChatLines = 8;
+    static constexpr double kChatGapMs = 1000.0; // the host drops faster lines from one player
 
     // A start for a round we have not started yet: true once, with the local
     // time (ms, same clock as update) at which time zero is.
@@ -186,6 +202,7 @@ private:
     void hostUpdate(double nowMs);
     void clientUpdate(double nowMs);
     void sendTo(uint16_t dst, const Message& m);
+    bool addChat(uint16_t from, const std::string& text); // false for a blank line
 
     Transport& transport_;
     bool host_ = false;
@@ -212,6 +229,10 @@ private:
     bool pendingStart_ = false;
     double pendingZeroAt_ = 0.0;
     uint32_t pendingRound_ = 0;
+
+    std::vector<ChatLine> chat_;
+    uint32_t chatCount_ = 0;
+    std::vector<std::pair<uint16_t, double>> lastChat_; // host: per player
 };
 
 } // namespace core::net

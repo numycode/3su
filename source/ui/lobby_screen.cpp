@@ -389,6 +389,11 @@ ScreenId LobbyScreen::update(AppContext& ctx, const FrameInput& in) {
             cursor_ = 0;
             break;
         }
+        if ((in.down & KEY_Y) && room.phase != core::net::Phase::Playing) {
+            std::string line;
+            if (askText("Say something", "", core::net::kMaxChatBytes, line, false)) s->say(line);
+            break;
+        }
         if (choose && room.phase != core::net::Phase::Playing) {
             ctx.multiPick = true;
             sfx.play("menu-select");
@@ -472,6 +477,17 @@ void LobbyScreen::draw(AppContext& ctx) {
                 status = mp.wantsReady() ? "Ready. Waiting for the host to start." : "Press A when you are ready.";
             }
             textCentered(status, 200, 150, 0.5f, theme::text);
+            // Chat: the last few lines, newest at the bottom.
+            const auto& chat = s->chat();
+            size_t first = chat.size() > 4 ? chat.size() - 4 : 0;
+            for (size_t i = first; i < chat.size(); ++i) {
+                float y = 168 + static_cast<float>(i - first) * 15;
+                std::string who = ellipsize(chat[i].name, 0.4f, 90) + ":";
+                text(who, 14, y, 0.4f, theme::accentAlt);
+                text(ellipsize(chat[i].text, 0.4f, kTopWidth - 34 - textWidth(who, 0.4f)), 20 + textWidth(who, 0.4f), y,
+                     0.4f, theme::text);
+            }
+            if (chat.empty() && s->joined()) textCentered("Y: chat", 200, 176, 0.4f, theme::textDim);
         }
     } else if (onlineView) {
         textCentered("Play with friends online", 200, 60, 0.7f, theme::text);
