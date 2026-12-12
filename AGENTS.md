@@ -68,6 +68,9 @@ server/               3su-relay (Linux), see server/README.md
 tests/                test_main.cpp (core_tests), relay_test.cpp (relay_tests), data/
 resources/osu-resources/   CC BY-NC assets, bundled into romfs
 tools/build-3ds.sh    3DS build in the devkitpro/devkitarm Docker image
+tools/build-cia-tools.sh   makerom + bannertool from pinned source (for `make cia`)
+cia/                  .cia settings (3su.rsf), banner image and sound
+RELEASING.md          release steps and what Universal Updater listing needs
 ```
 
 The 3DS Makefile builds `source source/core source/platform source/ui`;
@@ -91,8 +94,8 @@ tools/build-3ds.sh -j8               # -> 3su.3dsx
 ```
 
 CI (`.github/workflows/build.yml`) has two jobs: `core-tests` (the sanitizer
-ctest run above) and `build-3ds` (`make` in the devkitarm image, uploads
-`3su.3dsx`). Every step lands green. Running the 3DS emulator in the cloud
+ctest run above) and `build-3ds` (`make`, then `make cia` with makerom/bannertool built from
+pinned source; uploads `3su.3dsx` and `3su.cia`). Every step lands green. Running the 3DS emulator in the cloud
 container was blocked, so hardware testing is done by numycode on a New 2DS XL.
 
 ## Done
@@ -173,5 +176,9 @@ the binary and a systemd unit (example in `server/README.md`).
   handover.
 - Beatmap listing: no status/star filters, no fallback mirror (osu.direct,
   Sayobot) yet.
+- Release and Universal Updater listing: prepared, not done (RELEASING.md).
+  Publishing a release or submitting to Universal-DB needs numycode's own
+  yes, and Universal-DB forbids LLM-written submissions, so numycode writes
+  those.
 - Roadmap in `README.md`: calibration wizard, song search and sorting, a PC
-  packer tool, `.cia` release builds listed in Universal Updater.
+  packer tool.

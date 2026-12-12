@@ -13,3 +13,6 @@ build-host/
 .vscode/
 .idea/
 .DS_Store
+
+# CIA tools (tools/build-cia-tools.sh)
+.ciatools/

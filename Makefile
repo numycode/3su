@@ -164,7 +164,11 @@ ifneq ($(ROMFS),)
 	export _3DSXFLAGS += --romfs=$(CURDIR)/$(ROMFS)
 endif
 
-.PHONY: all clean
+.PHONY: all clean cia
+
+MAKEROM		?=	$(if $(wildcard $(CURDIR)/.ciatools/bin/makerom),$(CURDIR)/.ciatools/bin/makerom,makerom)
+BANNERTOOL	?=	$(if $(wildcard $(CURDIR)/.ciatools/bin/bannertool),$(CURDIR)/.ciatools/bin/bannertool,bannertool)
+VERSION_PARTS	:=	$(subst ., ,$(APP_VERSION))
 
 #---------------------------------------------------------------------------------
 all: $(BUILD) $(GFXBUILD) $(DEPSDIR) $(ROMFS_T3XFILES) $(T3XHFILES)
@@ -172,6 +176,16 @@ all: $(BUILD) $(GFXBUILD) $(DEPSDIR) $(ROMFS_T3XFILES) $(T3XHFILES)
 
 $(BUILD):
 	@mkdir -p $@
+
+#---------------------------------------------------------------------------------
+# HOME Menu title. Needs makerom and bannertool (tools/build-cia-tools.sh).
+cia: all
+	@$(BANNERTOOL) makebanner -i cia/banner.png -a cia/banner.wav -o $(BUILD)/banner.bnr
+	@$(BANNERTOOL) makesmdh -s "$(APP_TITLE)" -l "$(APP_DESCRIPTION)" -p "$(APP_AUTHOR)" -i $(ICON) -o $(BUILD)/icon.icn
+	@$(MAKEROM) -f cia -o $(TARGET).cia -elf $(TARGET).elf -rsf cia/3su.rsf -target t -exefslogo \
+		-banner $(BUILD)/banner.bnr -icon $(BUILD)/icon.icn \
+		-major $(word 1,$(VERSION_PARTS)) -minor $(word 2,$(VERSION_PARTS)) -micro $(word 3,$(VERSION_PARTS))
+	@echo built ... $(TARGET).cia
 
 ifneq ($(GFXBUILD),$(BUILD))
 $(GFXBUILD):
@@ -186,7 +200,7 @@ endif
 #---------------------------------------------------------------------------------
 clean:
 	@echo clean ...
-	@rm -fr $(BUILD) $(TARGET).3dsx $(OUTPUT).smdh $(TARGET).elf $(GFXBUILD)
+	@rm -fr $(BUILD) $(TARGET).3dsx $(TARGET).cia $(OUTPUT).smdh $(TARGET).elf $(GFXBUILD)
 
 #---------------------------------------------------------------------------------
 $(GFXBUILD)/%.t3x	$(BUILD)/%.h	:	%.t3s

@@ -26,7 +26,15 @@ jobs:
       - uses: actions/checkout@v7
       - name: Build
         run: make -j"$(nproc)"
+      - name: Build CIA tools (makerom, bannertool at pinned commits)
+        run: tools/build-cia-tools.sh
+      - name: Build CIA
+        run: make cia
       - uses: actions/upload-artifact@v4
         with:
           name: 3su-3dsx
           path: 3su.3dsx
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 3su-cia
+          path: 3su.cia

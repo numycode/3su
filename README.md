@@ -209,7 +209,8 @@ resources/    third-party assets with their own licenses; osu-resources/ is pack
 7. Local multiplayer: spectating, host handover, chat.
 8. Online multiplayer: room chat, reconnecting after a dropped connection.
 9. PC packer tool: `.osz` to a console-friendly pack (DSP-ADPCM audio, scaled images).
-10. Release builds: `.3dsx` and `.cia`, listed in Universal Updater.
+10. Release builds: `.3dsx` and `.cia` (both built in CI), a first release, and a
+    Universal Updater listing (see [RELEASING.md](RELEASING.md)).
 11. Beatmap listing: filters (status, stars), fallback mirrors.
 
 ## Legal
