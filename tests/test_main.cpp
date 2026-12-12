@@ -27,6 +27,7 @@
 #include "md5.hpp"
 #include "json.hpp"
 #include "listing.hpp"
+#include "triangles.hpp"
 #include "netplay.hpp"
 #include <deque>
 #include <map>
@@ -112,6 +113,24 @@ void testParse() {
     CHECK(k.kiaiFlash(1419) > 0.0f && k.kiaiFlash(1419) < 0.05f); // nearly faded before the next beat
     core::Beatmap none;
     CHECK(none.kiaiFlash(1000) == 0.0f);
+
+    // Triangles-skin circle triangles: stable per seed, rising, gone after a while.
+    core::CircleTriangle t0[core::kCircleTriangles], t1[core::kCircleTriangles];
+    int n0 = core::circleTriangles(7, 0, t0), n1 = core::circleTriangles(7, 0, t1);
+    CHECK(n0 == n1 && n0 > 0 && n0 <= core::kCircleTriangles);
+    CHECK(n0 > 0 && t0[0].v[0] == t1[0].v[0]);
+    int later = core::circleTriangles(7, 500, t1);
+    CHECK(later <= n0 && (later == 0 || t1[0].v[0].y <= t0[0].v[0].y));
+    CHECK(core::circleTriangles(7, 60000, t1) == 0);
+    // Clipping to a disc.
+    core::Vec2 tri[3] = {{0, -20}, {-20, 20}, {20, 20}}, out[3 + 32];
+    int clippedCount = core::clipToDisc(tri, 3, {0, 0}, 10, out);
+    CHECK(clippedCount >= 3);
+    for (int i = 0; i < clippedCount; ++i) CHECK(out[i].length() <= 10.1f);
+    core::Vec2 small[3] = {{0, -1}, {-1, 1}, {1, 1}};
+    CHECK(core::clipToDisc(small, 3, {0, 0}, 10, out) == 3 && out[0] == small[0]);
+    core::Vec2 away[3] = {{50, 50}, {60, 50}, {55, 60}};
+    CHECK(core::clipToDisc(away, 3, {0, 0}, 10, out) == 0);
 }
 
 void testMetadataOnly() {

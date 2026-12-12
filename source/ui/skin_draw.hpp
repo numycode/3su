@@ -17,6 +17,9 @@ void hitCircle(core::Vec2 s, float r, Rgba combo, float alpha, int number, bool 
 // Kiai flash over a waiting circle (Argon: combo colour, Triangles: white),
 // `flash` from Beatmap::kiaiFlash times the circle's alpha. Legacy skins: none.
 void kiaiFlash(core::Vec2 s, float r, Rgba combo, float flash);
+// Triangles skin: the rising triangles in a waiting circle, `elapsedMs`
+// after it appeared, `seed` per object (its index).
+void circleTriangles(core::Vec2 s, float r, Rgba combo, float alpha, uint32_t seed, double elapsedMs);
 // The circle's hit animation, `ms` after the hit. False once finished.
 bool hitCircleHit(core::Vec2 s, float r, Rgba combo, double ms);
 // A missed circle fading out, `ms` after the miss. False once finished.

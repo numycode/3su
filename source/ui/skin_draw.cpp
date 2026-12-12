@@ -6,6 +6,7 @@
 
 #include "easing.hpp"
 #include "skin.hpp"
+#include "triangles.hpp"
 
 namespace ui::look {
 namespace {
@@ -302,6 +303,23 @@ void kiaiFlash(Vec2 s, float r, Rgba combo, float flash) {
     if (!isArgon(k) && k != SkinKind::Triangles) return; // shortcut: legacy skins' kiai flash is not ported
     setAdditive(true);
     circle(s.x, s.y, r, (isArgon(k) ? combo : Rgba()).withAlpha(flash));
+    setAdditive(false);
+}
+
+void circleTriangles(Vec2 s, float r, Rgba combo, float alpha, uint32_t seed, double elapsedMs) {
+    if (alpha <= 0.0f || skin().kind() != SkinKind::Triangles) return;
+    core::CircleTriangle tris[core::kCircleTriangles];
+    int n = core::circleTriangles(seed, elapsedMs, tris);
+    const float u = r / 64.0f;
+    Vec2 poly[3], clipped[3 + 32];
+    setAdditive(true); // CirclePiece: TrianglesPiece additive at 0.5, tinted by the combo colour
+    for (int i = 0; i < n; ++i) {
+        for (int j = 0; j < 3; ++j) poly[j] = {s.x + (tris[i].v[j].x - 64.0f) * u, s.y + (tris[i].v[j].y - 64.0f) * u};
+        int m = core::clipToDisc(poly, 3, s, r, clipped);
+        Rgba c = scaleRgb(combo, tris[i].shade).withAlpha(0.5f * alpha);
+        for (int j = 1; j + 1 < m; ++j)
+            triangle(clipped[0].x, clipped[0].y, clipped[j].x, clipped[j].y, clipped[j + 1].x, clipped[j + 1].y, c);
+    }
     setAdditive(false);
 }
 

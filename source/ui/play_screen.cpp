@@ -630,6 +630,7 @@ void PlayScreen::drawPlayfield(AppContext&) {
             // Head circle until it is hit or missed.
             if (!s.headJudged) {
                 look::hitCircle(sp, r, combo, circleAlpha, o.comboNumber, true);
+                look::circleTriangles(sp, r, combo, circleAlpha, static_cast<uint32_t>(k), t - appear);
                 look::kiaiFlash(sp, r, combo, kiai * circleAlpha);
                 float approach = 1.0f + 3.0f * (1.0f - clamp01((t - appear) / d.preempt));
                 if (!hidden) look::approach(sp, r, approach, combo, fadeIn);
@@ -642,6 +643,7 @@ void PlayScreen::drawPlayfield(AppContext&) {
         // Circle.
         if (s.result == core::Judgement::None) {
             look::hitCircle(sp, r, combo, circleAlpha, o.comboNumber, false);
+            look::circleTriangles(sp, r, combo, circleAlpha, static_cast<uint32_t>(k), t - appear);
             look::kiaiFlash(sp, r, combo, kiai * circleAlpha);
             float approach = 1.0f + 3.0f * (1.0f - clamp01((t - appear) / d.preempt));
             if (!hidden) look::approach(sp, r, approach, combo, fadeIn);
