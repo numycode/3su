@@ -51,6 +51,8 @@ public:
     // Waiting for the server to put us in a room.
     bool onlinePending() const { return onlinePending_; }
     bool isOnline() const { return online_; }
+    // A player whose connection dropped is getting back into the same room.
+    bool rejoining() const { return !rejoinCode_.empty(); }
     // The room code to share with friends ("" outside an online room).
     std::string roomCode() const { return online_ && session_ ? relay_.client().roomCode() : std::string(); }
 
@@ -94,6 +96,11 @@ private:
     bool online_ = false;        // the session runs over relay_
     bool onlinePending_ = false; // asked the server for a room
     std::string onlineName_;
+    std::string onlineAddress_;
+    std::string rejoinCode_; // reconnect: the room to join again
+    int rejoinTries_ = 0;
+    double rejoinAt_ = 0.0;
+    void updateRejoin();
     std::string defaultName_;
     std::unique_ptr<core::net::Session> session_;
     std::string closedReason_;

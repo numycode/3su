@@ -166,7 +166,7 @@ the binary and a systemd unit (example in `server/README.md`).
   map with no lead-in, where the music now waits for the shared zero),
   8 players.
 - Online: soc init, DNS and connect on Wi-Fi, room list, code entry with the
-  system keyboard, a round between two consoles, Wi-Fi dropping mid-round.
+  system keyboard, a round between two consoles, Wi-Fi dropping mid-round and the rejoin after it.
 - Beatmap listing: TLS handshake with mbedTLS on the console, search answers,
   the preview endpoints (only the background one is confirmed by another
   client), download speed and the 400 MB cap, import on return, memory use.
@@ -179,8 +179,13 @@ the binary and a systemd unit (example in `server/README.md`).
   damping, per-spin flash, bonus or SPM counter yet), the legacy skins' kiai flash (Argon and
   Triangles have theirs), triangles in the Triangles hit explosion. Legacy follow-circle
   press animation isn't shortened near the slider end (`shortcut:`).
-- Multiplayer: no reconnect after a drop, no spectating or host handover.
-  Chat lines are sent once (a lost UDS frame loses the line).
+- Multiplayer: no spectating. Reconnect is online-only: a player whose
+  connection drops reconnects and rejoins the same code (3 tries, as a new
+  player; mid-round it waits for the next round); local wireless has none.
+  No host handover: a UDS network belongs to the host console, and the
+  relay closes a room when node 1 leaves, so it needs a relay protocol
+  change (numycode's call). Chat lines are sent once (a lost UDS frame
+  loses the line).
 - Beatmap listing: no status/star filters, no fallback mirror (osu.direct,
   Sayobot) yet.
 - Release and Universal Updater listing: prepared, not done (RELEASING.md).

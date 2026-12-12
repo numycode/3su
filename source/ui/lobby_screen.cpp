@@ -104,6 +104,8 @@ void LobbyScreen::enter(AppContext& ctx) {
         // Coming back from results: the host opens the room for the next map.
         core::net::Session* s = ctx.multi->session();
         if (s->isHost() && s->room().phase == core::net::Phase::Results) s->backToLobby();
+    } else if (ctx.multi && ctx.multi->rejoining()) {
+        view_ = View::Waiting;
     } else if (ctx.multi && ctx.multi->onlineState() == platform::RelayLink::State::Online) {
         view_ = View::Online;
         listAsked_ = 0.0;
@@ -119,7 +121,9 @@ ScreenId LobbyScreen::update(AppContext& ctx, const FrameInput& in) {
     if (!closed.empty()) {
         message_ = closed;
         // An online room closing leaves us on the server's room list.
-        view_ = mp.onlineState() == platform::RelayLink::State::Online ? View::Online : View::Menu;
+        view_ = mp.rejoining()                                            ? View::Waiting
+                : mp.onlineState() == platform::RelayLink::State::Online ? View::Online
+                                                                          : View::Menu;
         listAsked_ = 0.0;
         sfx.play("menu-back");
     }
@@ -198,6 +202,7 @@ ScreenId LobbyScreen::update(AppContext& ctx, const FrameInput& in) {
             cursor_ = 0;
             break;
         }
+        if (mp.rejoining()) break; // Multiplayer retries the connection itself
         if (mp.onlineState() == LS::Failed) {
             message_ = mp.takeOnlineError();
             mp.disconnectOnline();
@@ -530,7 +535,9 @@ void LobbyScreen::draw(AppContext& ctx) {
     }
     case View::Connecting:
     case View::Waiting: {
-        const char* what = view_ == View::Connecting ? "Connecting to the server" : "Opening the room";
+        const char* what = mp.rejoining()                ? "Getting back into the room"
+                           : view_ == View::Connecting ? "Connecting to the server"
+                                                       : "Opening the room";
         textCentered(what, 160, 100, 0.6f, theme::text);
         float a = static_cast<float>(std::fmod(t / 1000.0, 1.0)) * 6.2832f;
         arc(160, 140, 14, 3, a, 4.2f, theme::accent, 24);

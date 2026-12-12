@@ -43,11 +43,14 @@ bool Multiplayer::connectOnline(const std::string& address, const std::string& p
     leave();
     link_.shutdown(); // local wireless and the internet do not mix
     onlineName_ = playerName;
+    onlineAddress_ = address;
     onlinePending_ = false;
+    rejoinCode_.clear();
     return relay_.connect(address, playerName, error);
 }
 
 void Multiplayer::disconnectOnline() {
+    rejoinCode_.clear();
     leave();
     relay_.disconnect();
     onlinePending_ = false;
@@ -228,10 +231,18 @@ void Multiplayer::update(const platform::ScanResult& library) {
             }
         }
     }
+    updateRejoin();
     if (!session_) return;
     session_->update(nowMs());
     if (online_ && relay_.state() == platform::RelayLink::State::Failed && !session_->closed()) {
         closedReason_ = relay_.error();
+        // A player (not the host: its room is gone) tries to get back in.
+        if (!session_->isHost() && !roomCode().empty()) {
+            rejoinCode_ = roomCode();
+            rejoinTries_ = 3;
+            rejoinAt_ = nowMs();
+            closedReason_ = "Lost the connection. Getting back into the room...";
+        }
         session_.reset();
         online_ = false;
         roomSong_ = -1;
@@ -269,6 +280,28 @@ void Multiplayer::update(const platform::ScanResult& library) {
     } else if (session_->joined()) {
         session_->setReady(wantReady_, roomSong_ >= 0);
     }
+}
+
+void Multiplayer::updateRejoin() {
+    using LS = platform::RelayLink::State;
+    if (rejoinCode_.empty() || session_ || onlinePending_) return;
+    LS st = relay_.state();
+    if (st == LS::Online) {
+        std::string code = rejoinCode_;
+        rejoinCode_.clear();
+        joinOnline(code, nullptr); // a new player id; mid-round, the host lets us in for the next round
+        return;
+    }
+    if (st == LS::Connecting || nowMs() < rejoinAt_) return;
+    if (rejoinTries_-- <= 0) {
+        rejoinCode_.clear();
+        relay_.disconnect();
+        closedReason_ = "Could not get back into the room.";
+        return;
+    }
+    relay_.disconnect();
+    relay_.connect(onlineAddress_, onlineName_, nullptr);
+    rejoinAt_ = nowMs() + 5000.0;
 }
 
 bool Multiplayer::offerSong(const platform::ScanResult& library, int index, uint32_t mods) {
