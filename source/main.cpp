@@ -14,6 +14,7 @@
 #include "screens.hpp"
 #include "skin.hpp"
 #include "sfx.hpp"
+#include "net.hpp"
 #include "storage.hpp"
 
 namespace {
@@ -162,6 +163,7 @@ int main(int, char**) {
     static ui::ResultsScreen results;
     static ui::SettingsScreen settings;
     static ui::LobbyScreen lobby;
+    static ui::BrowseScreen browse;
     static ui::Multiplayer multi;
     ctx.multi = &multi;
 
@@ -181,6 +183,7 @@ int main(int, char**) {
         case ui::ScreenId::Results: next = results.update(ctx, in); break;
         case ui::ScreenId::Settings: next = settings.update(ctx, in); break;
         case ui::ScreenId::Lobby: next = lobby.update(ctx, in); break;
+        case ui::ScreenId::Browse: next = browse.update(ctx, in); break;
         case ui::ScreenId::Quit: break;
         }
 
@@ -215,7 +218,19 @@ int main(int, char**) {
                     ctx.message.clear();
                 }
             }
+            if (ctx.importPending && next == ui::ScreenId::SongSelect) {
+                // Sets downloaded in the listing: import them, then find them in song select.
+                ctx.importPending = false;
+                std::string selectedPath = ctx.library.songs.empty() ? std::string()
+                                                                     : ctx.library.songs[static_cast<size_t>(ctx.selected)].osuPath;
+                importWithProgress(ctx);
+                ctx.library = platform::scanSongs();
+                ctx.selected = 0;
+                for (size_t i = 0; i < ctx.library.songs.size(); ++i)
+                    if (ctx.library.songs[i].osuPath == selectedPath) ctx.selected = static_cast<int>(i);
+            }
             if (next == ui::ScreenId::SongSelect && screen != ui::ScreenId::Settings) songSelect.enter(ctx);
+            if (next == ui::ScreenId::Browse) browse.enter(ctx);
             if (next == ui::ScreenId::Settings) settings.enter(ctx);
             if (next == ui::ScreenId::Lobby) lobby.enter(ctx);
             if (next == ui::ScreenId::Results) results.enter(ctx);
@@ -231,6 +246,7 @@ int main(int, char**) {
         case ui::ScreenId::Results: results.draw(ctx); break;
         case ui::ScreenId::Settings: settings.draw(ctx); break;
         case ui::ScreenId::Lobby: lobby.draw(ctx); break;
+        case ui::ScreenId::Browse: browse.draw(ctx); break;
         case ui::ScreenId::Quit: break;
         }
         {
@@ -249,7 +265,9 @@ int main(int, char**) {
     }
 
     if (screen == ui::ScreenId::Play) play.leave(ctx);
+    if (screen == ui::ScreenId::Browse) browse.leave(ctx);
     multi.shutdown();
+    platform::stopSockets();
     ctx.settings.save();
     ctx.input.stop();
     ctx.music.close();

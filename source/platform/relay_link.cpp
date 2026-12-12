@@ -1,5 +1,7 @@
 #include "relay_link.hpp"
 
+#include "net.hpp"
+
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -14,28 +16,6 @@
 #include <cstring>
 
 namespace platform {
-namespace {
-
-constexpr u32 kSocBufferSize = 0x40000;
-u32* socBuffer = nullptr;
-bool socReady = false;
-
-bool startSockets(std::string* error) {
-    if (socReady) return true;
-    if (!socBuffer) socBuffer = static_cast<u32*>(memalign(0x1000, kSocBufferSize));
-    if (!socBuffer) {
-        if (error) *error = "Not enough memory for the network.";
-        return false;
-    }
-    if (R_FAILED(socInit(socBuffer, kSocBufferSize))) {
-        if (error) *error = "The network is not available.";
-        return false;
-    }
-    socReady = true;
-    return true;
-}
-
-} // namespace
 
 // Shared between the main thread and the connect thread, which may outlive
 // the link if the player backs out while it is still connecting.
@@ -95,14 +75,6 @@ void connectThread(void* arg) {
 
 RelayLink::~RelayLink() { disconnect(); }
 
-void RelayLink::shutdownSockets() {
-    if (socReady) {
-        socExit();
-        socReady = false;
-    }
-    // The buffer stays: the system may still hold it until socExit returns.
-}
-
 bool RelayLink::connect(const std::string& address, const std::string& playerName, std::string* error) {
     disconnect();
     std::string host;
@@ -112,7 +84,7 @@ bool RelayLink::connect(const std::string& address, const std::string& playerNam
         return false;
     }
     if (!startSockets(error)) return false;
-    if (gethostid() == 0) {
+    if (!hasInternet()) {
         if (error) *error = "Not connected to the internet. Check the console's Wi-Fi.";
         return false;
     }

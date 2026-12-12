@@ -25,6 +25,8 @@
 #include "mp4.hpp"
 #include "skin_config.hpp"
 #include "md5.hpp"
+#include "json.hpp"
+#include "listing.hpp"
 #include "netplay.hpp"
 #include <deque>
 #include <map>
@@ -1330,6 +1332,59 @@ void testSkinConfig() {
     CHECK(m.customComboColors && m.comboColors.size() == 1);
 }
 
+void testJsonAndListing() {
+    std::printf("json and listing\n");
+    using core::json::Value;
+    Value v;
+    CHECK(core::json::parse(" {\"a\": [1, -2.5e1, true, false, null, \"x\\u00e9\\ud83d\\ude00\\n\"], \"b\": {}} ", v));
+    CHECK(v.isObject() && v.get("a") && v.get("a")->items.size() == 6);
+    CHECK(v.get("a")->items[1].number == -25.0 && v.get("a")->items[2].boolean);
+    CHECK(v.get("a")->items[5].string == "x\xc3\xa9\xf0\x9f\x98\x80\n");
+    CHECK(v.str("missing", "d") == "d" && v.num("b", 7) == 7);
+    const char* bad[] = {"", "[", "[1,]", "{\"a\" 1}", "\"\\ud800\"", "[1] x", "tru", "\"a\nb\"", "{\"a\":01x}", "-"};
+    for (const char* b : bad) CHECK(!core::json::parse(b, v));
+    std::string deep(100, '[');
+    deep += std::string(100, ']');
+    CHECK(!core::json::parse(deep, v));
+    // Fuzz: truncations of a valid document never crash.
+    std::string doc = "[{\"id\":1,\"title\":\"T\",\"beatmaps\":[{\"id\":2,\"mode_int\":0}]}]";
+    for (size_t i = 0; i < doc.size(); ++i) core::json::parse(doc.substr(0, i), v);
+
+    using namespace core::listing;
+    CHECK(urlEncode("a b/é") == "a%20b%2F%C3%A9");
+    CHECK(searchUrl("freedom dive", 30) ==
+          "https://catboy.best/api/v2/search?query=freedom%20dive&limit=30&offset=30&mode=0");
+    CHECK(downloadUrl(39804) == "https://catboy.best/d/39804n");
+    CHECK(allowedUrl(downloadUrl(1)) && allowedUrl("https://central.catboy.best/d/1n") && allowedUrl("https://CATBOY.best:443/x"));
+    CHECK(!allowedUrl("http://catboy.best/d/1") && !allowedUrl("https://osu.ppy.sh/beatmapsets/1/download"));
+    CHECK(!allowedUrl("https://catboy.best.evil.example/") && !allowedUrl("https://evilcatboy.best/"));
+    CHECK(!allowedUrl("https://catboy.best@evil.example/") && !allowedUrl("https://catboy.best:8443/"));
+    std::string answer = R"([
+      {"id": 39804, "title": "FREEDOM DiVE", "artist": "xi", "creator": "Nakagawa-Kanon", "status": "ranked",
+       "bpm": 222.22, "beatmaps": [
+         {"id": 129891, "version": "FOUR DIMENSIONS", "difficulty_rating": 7.0, "mode": "osu", "mode_int": 0, "total_length": 258},
+         {"id": 5, "version": "Taiko", "difficulty_rating": 3.0, "mode": "taiko", "mode_int": 1},
+         {"id": 6, "version": "Easy", "difficulty_rating": 1.5, "mode_int": 0, "total_length": 250}]},
+      {"id": 7, "title": "Mania only", "beatmaps": [{"id": 8, "mode_int": 3}]},
+      {"id": "nope"}, 5, {"id": 9, "title": "No maps"}
+    ])";
+    std::vector<RemoteSet> sets;
+    CHECK(parseSearch(answer, sets) && sets.size() == 1);
+    if (!sets.empty()) {
+        CHECK(sets[0].id == 39804 && sets[0].artist == "xi" && sets[0].maps.size() == 2);
+        CHECK(sets[0].maps.size() == 2 && sets[0].maps[0].version == "Easy" && sets[0].maps[1].id == 129891);
+        CHECK(sets[0].lengthSec == 258);
+        CHECK(archiveName(sets[0]) == "39804 xi - FREEDOM DiVE.osz");
+    }
+    CHECK(!parseSearch("{\"error\":\"x\"}", sets) && sets.empty());
+    RemoteSet odd;
+    odd.id = 1;
+    odd.artist = "a/b:c";
+    odd.title = std::string(300, 'x') + "\xc3\xa9";
+    std::string n = archiveName(odd);
+    CHECK(n.find('/') == std::string::npos && n.find(':') == std::string::npos && n.size() <= 124);
+}
+
 void testMd5() {
     std::printf("md5\n");
     CHECK(core::md5Hex("") == "d41d8cd98f00b204e9800998ecf8427e");
@@ -1590,6 +1645,7 @@ void testNetplay() {
 int main(int argc, char** argv) {
     if (argc > 1) g_dataDir = argv[1];
     testParse();
+    testJsonAndListing();
     testMetadataOnly();
     testRejects();
     testSliders();

@@ -83,3 +83,18 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
+
+## Beatmap listing: CA certificates, curl and Mbed TLS
+
+- `data/cacert.pem` is the Mozilla CA certificate list as packaged by
+  [certifi](https://github.com/certifi/python-certifi) 2026.11.20, used
+  unmodified to check the beatmap mirror's HTTPS certificate. It is under the
+  [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/); certifi's
+  notice is in [third_party/certifi/LICENSE](third_party/certifi/LICENSE).
+- The 3DS build links devkitPro's ports of
+  [curl](https://curl.se/docs/copyright.html) (curl licence, MIT-style) and
+  [Mbed TLS](https://github.com/Mbed-TLS/mbedtls/blob/development/LICENSE)
+  (Apache-2.0) for HTTPS.
+
+Beatmaps are searched and downloaded from [Mino](https://catboy.best), a
+community mirror run by its own maintainers; 3su is not affiliated with it.

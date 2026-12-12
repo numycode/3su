@@ -31,9 +31,6 @@ public:
     core::relay::Client& client() { return client_; }
     const core::relay::Client& client() const { return client_; }
 
-    // Stops the socket service (before the app exits).
-    static void shutdownSockets();
-
     struct Job; // the connect thread's state (relay_link.cpp)
 
 private:

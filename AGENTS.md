@@ -18,7 +18,10 @@ and is meant for playing with friends. The UI and gameplay follow osu!lazer.
   the project. 3su is independent and says so in the README.
 - Free forever. Repo licence is MIT, "Copyright (c) 2026 numycode".
 - Never connect to official osu! servers. Online play only goes through the
-  relay in `server/`, at an address the player enters.
+  relay in `server/`, at an address the player enters. Beatmap downloads only
+  go to Mino (`https://catboy.best` and `*.catboy.best`); `core::listing::
+  allowedUrl` enforces it, redirects included. Mino answers 403 without an
+  app User-Agent (`platform::userAgent()`).
 - Don't deploy the relay or touch numycode's VPS. A deploy needs numycode's ok
   (see Relay below).
 - Git: work on the assigned `claude/...` branch. No force-push, history
@@ -41,6 +44,8 @@ source/core/          platform-free logic, built for both the host and the 3DS
   image, zip            image helpers, .osz/.osk archive reading
   skin_config           skin kinds, skin.ini, combo colours, sound lookup order
   md5                   beatmap hashes (multiplayer map matching)
+  json                  small JSON reader for web answers (limited, untrusted input)
+  listing               Mino search/download URLs, search parsing, archive names
   netplay               core::net: wire format, Room, Session, Transport
   relay                 core::relay: relay frame protocol, Client (a Transport)
 source/platform/      3DS-specific
@@ -49,13 +54,16 @@ source/platform/      3DS-specific
   input, image_loader   input, PNG/JPEG decoding
   video                 New 3DS MVD (hardware H.264)
   uds_link              local wireless (UDS) Transport
+  net                   soc start/stop, internet check, User-Agent
   relay_link            TCP socket (soc) to the relay, drives core::relay::Client
+  http                  HTTPS GET on a worker thread (curl + mbedTLS, bundled CA list)
 source/ui/            screens and drawing (citro2d)
   gfx, background       primitives, theme, backgrounds with dim/blur
   skin, skin_draw       sprites and per-skin drawing (Argon, Argon Pro, Triangles, Classic, user)
   storyboard_view, video_view
   song_select, play_screen, results_screen, settings_screen, mod_select
   lobby_screen, multiplayer   multiplayer lobby and Session glue
+  browse_screen         beatmap listing (Get in song select)
 server/               3su-relay (Linux), see server/README.md
 tests/                test_main.cpp (core_tests), relay_test.cpp (relay_tests), data/
 resources/osu-resources/   CC BY-NC assets, bundled into romfs
@@ -100,6 +108,13 @@ container was blocked, so hardware testing is done by numycode on a New 2DS XL.
 - Online rooms via the relay: public or private rooms, room list, join by a
   6-character code. Server address in Settings key `relay_server` (empty by
   default; prompted on first use; START in the online lobby changes it).
+- Beatmap listing (Get in song select): search Mino, background and audio
+  preview, download the no-video `.osz` to `songs/`; going back imports it
+  and rescans. Endpoints: `/api/v2/search?query=&limit=&offset=&mode=0`,
+  `/d/{setId}n`, `/preview/audio/{beatmapId}`,
+  `/preview/background/{beatmapId}`. The CA list is `data/cacert.pem`
+  (certifi, MPL-2.0), embedded with bin2o. App version: `APP_VERSION` in the
+  Makefile.
 
 ## Multiplayer design
 
@@ -145,6 +160,9 @@ the binary and a systemd unit (example in `server/README.md`).
   8 players.
 - Online: soc init, DNS and connect on Wi-Fi, room list, code entry with the
   system keyboard, a round between two consoles, Wi-Fi dropping mid-round.
+- Beatmap listing: TLS handshake with mbedTLS on the console, search answers,
+  the preview endpoints (only the background one is confirmed by another
+  client), download speed and the 400 MB cap, import on return, memory use.
 
 ## Known gaps
 
@@ -153,5 +171,7 @@ the binary and a systemd unit (example in `server/README.md`).
   animations, per-skin spinners.
 - Multiplayer: no chat, no reconnect after a drop, no spectating or host
   handover.
+- Beatmap listing: no status/star filters, no fallback mirror (osu.direct,
+  Sayobot) yet.
 - Roadmap in `README.md`: calibration wizard, song search and sorting, a PC
-  packer tool, `.cia` release builds.
+  packer tool, `.cia` release builds listed in Universal Updater.

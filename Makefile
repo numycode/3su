@@ -43,6 +43,7 @@ ROMFS		:=	resources/osu-resources
 APP_TITLE	:=	3su
 APP_DESCRIPTION	:=	Circle-clicking rhythm game
 APP_AUTHOR	:=	numycode and contributors
+APP_VERSION	:=	0.1.0
 ICON		:=	icon.png
 #GFXBUILD	:=	$(ROMFS)/gfx
 
@@ -55,14 +56,14 @@ CFLAGS	:=	-g -Wall -O2 -mword-relocations \
 			-ffunction-sections \
 			$(ARCH)
 
-CFLAGS	+=	$(INCLUDE) -D__3DS__
+CFLAGS	+=	$(INCLUDE) -D__3DS__ -DAPP_VERSION=\"$(APP_VERSION)\"
 
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++20
 
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-specs=3dsx.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
-LIBS	:= -lcitro2d -lcitro3d -lturbojpeg -lpng16 -lmpg123 -lvorbisidec -logg -lz -lctru -lm
+LIBS	:= -lcitro2d -lcitro3d -lturbojpeg -lpng16 -lmpg123 -lvorbisidec -logg -lcurl -lmbedtls -lmbedx509 -lmbedcrypto -lz -lctru -lm
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing
@@ -214,6 +215,11 @@ $(OUTPUT).elf	:	$(OFILES)
 	@$(bin2o)
 
 #---------------------------------------------------------------------------------
+%.pem.o	%_pem.h :	%.pem
+#---------------------------------------------------------------------------------
+	@echo $(notdir $<)
+	@$(bin2o)
+
 .PRECIOUS	:	%.t3x %.shbin
 #---------------------------------------------------------------------------------
 %.t3x.o	%_t3x.h :	%.t3x

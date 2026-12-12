@@ -28,11 +28,12 @@ struct Box {
 // Bottom screen: carousel above the footer.
 constexpr float kCarouselBottom = 204.0f;
 constexpr float kSetH = 38.0f, kSetGap = 4.0f, kDiffH = 26.0f, kAnchorY = 92.0f;
-const Box kModsButton{4, 208, 58, 28};
-const Box kRandomButton{64, 208, 58, 28};
-const Box kMultiButton{124, 208, 58, 28};
-const Box kOptionsButton{184, 208, 58, 28};
-const Box kPlayButton{244, 208, 72, 28};
+const Box kModsButton{4, 208, 52, 28};
+const Box kRandomButton{56, 208, 50, 28};
+const Box kMultiButton{106, 208, 48, 28};
+const Box kGetButton{154, 208, 44, 28};
+const Box kOptionsButton{198, 208, 52, 28};
+const Box kPlayButton{250, 208, 66, 28};
 
 // Difficulty colour inside a set, from easiest to hardest by AR + OD + CS
 // (3su has no star rating yet, so this is a relative order only).
@@ -255,6 +256,7 @@ ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
             } else if (kRandomButton.contains(tx, ty)) randomSet(ctx);
             else if (kMultiButton.contains(tx, ty)) return ScreenId::Lobby;
             else if (kOptionsButton.contains(tx, ty) && !ctx.multiPick) return ScreenId::Settings;
+            else if (kGetButton.contains(tx, ty) && !ctx.multiPick) return ScreenId::Browse;
         } else if (!songs.empty()) {
             dragging_ = true;
             fling_ = 0.0f;
@@ -337,6 +339,7 @@ void SongSelectScreen::draw(AppContext& ctx) {
         textCentered("Put .osz files or beatmap folders in", 200, 125, 0.5f, theme::textDim);
         textCentered("sdmc:/3ds/3su/songs/", 200, 145, 0.5f, theme::accent);
         textCentered(".osz files are imported when 3su starts", 200, 165, 0.42f, theme::textDim);
+        textCentered("or tap Get to download some", 200, 178, 0.42f, theme::accentAlt);
         if (ctx.library.archives > 0) {
             std::snprintf(buf, sizeof(buf), "%d .osz file(s) were not imported (see below)", ctx.library.archives);
             textCentered(buf, 200, 190, 0.42f, theme::meh);
@@ -468,7 +471,7 @@ void SongSelectScreen::draw(AppContext& ctx) {
                      ctx.message.empty() ? theme::textDim : theme::miss);
     }
 
-    // Footer, like lazer's: Mods, Random, Options, and Play.
+    // Footer, like lazer's: Mods, Random, Multi, Get (beatmap listing), Options, and Play.
     rect(0, kCarouselBottom, kBottomWidth, kScreenHeight - kCarouselBottom, Rgba(0, 0, 0, 0.75f));
     rect(0, kCarouselBottom, kBottomWidth, 1, Rgba(1, 1, 1, 0.08f));
     if (mods.empty()) {
@@ -481,9 +484,10 @@ void SongSelectScreen::draw(AppContext& ctx) {
         float scale = std::min(0.8f, (b.w - 10.0f) / (n * 32.0f));
         drawModTags(mods, b.x + 6, b.y + b.h / 2 - 8.0f * scale, scale);
     }
-    button(kRandomButton, "Random (Y)", Rgba::hex(0x2e3040), theme::text, 0.38f);
-    button(kMultiButton, ctx.multiPick ? "Room (B)" : "Multi (B)", Rgba::hex(0x2e3040), theme::text, 0.4f);
-    button(kOptionsButton, "Options", Rgba::hex(0x2e3040), ctx.multiPick ? theme::textDim : theme::text, 0.4f);
+    button(kRandomButton, "Random", Rgba::hex(0x2e3040), theme::text, 0.36f);
+    button(kMultiButton, ctx.multiPick ? "Room" : "Multi", Rgba::hex(0x2e3040), theme::text, 0.36f);
+    button(kGetButton, "Get", Rgba::hex(0x2e3040), ctx.multiPick ? theme::textDim : theme::text, 0.36f);
+    button(kOptionsButton, "Options", Rgba::hex(0x2e3040), ctx.multiPick ? theme::textDim : theme::text, 0.36f);
     button(kPlayButton, ctx.multiPick ? "Pick (A)" : "Play (A)", songs.empty() ? theme::surface : theme::accent,
            songs.empty() ? theme::textDim : theme::background, 0.5f);
 

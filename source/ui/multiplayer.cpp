@@ -28,7 +28,6 @@ void Multiplayer::shutdown() {
     leave();
     link_.shutdown();
     relay_.disconnect();
-    platform::RelayLink::shutdownSockets();
 }
 
 void Multiplayer::resetRoomState() {

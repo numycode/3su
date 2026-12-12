@@ -48,7 +48,14 @@ const char* stateLabel(const core::net::Player& p, core::net::Phase phase) {
     }
 }
 
-// The system keyboard (blocks until the player is done). False on cancel.
+std::string formatAcc(uint16_t acc) {
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%.2f%%", acc / 100.0);
+    return buf;
+}
+
+} // namespace
+
 bool askText(const char* hint, const std::string& initial, size_t maxLen, std::string& out, bool code) {
     SwkbdState kb;
     swkbdInit(&kb, SWKBD_TYPE_NORMAL, 2, static_cast<int>(maxLen));
@@ -62,14 +69,6 @@ bool askText(const char* hint, const std::string& initial, size_t maxLen, std::s
     out = buf;
     return true;
 }
-
-std::string formatAcc(uint16_t acc) {
-    char buf[16];
-    std::snprintf(buf, sizeof(buf), "%.2f%%", acc / 100.0);
-    return buf;
-}
-
-} // namespace
 
 void drawStandings(const core::net::RoomInfo& room, uint16_t selfId, float x, float y, float w, int maxRows,
                    float alpha) {

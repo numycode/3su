@@ -15,6 +15,8 @@ add_library(3su_core STATIC
     source/core/md5.cpp
     source/core/netplay.cpp
     source/core/relay.cpp
+    source/core/json.cpp
+    source/core/listing.cpp
     source/core/gameplay.cpp
     source/core/hitsounds.cpp
     source/core/image.cpp

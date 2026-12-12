@@ -48,6 +48,10 @@ Early. Today it has:
   public or private room, join from the room list or by its six-character code, then
   play the same way as nearby. Set the server's address the first time you choose
   Online. 3su never connects to any other online service.
+- Beatmap downloads in the game: Get in song select searches
+  [Mino](https://catboy.best), a community beatmap mirror, plays a short preview, and
+  downloads a set (without video) into the songs folder; it is imported when you go back.
+  Needs Wi-Fi. 3su never contacts official osu! servers.
 - Skins, picked in Settings: Argon (the default, as in lazer), Argon Pro and Triangles,
   rebuilt in code after lazer's, and Classic (the legacy sprite skin). Each has its own
   hit circles and hit animation, approach circle, slider body, ball, follow circle, ticks,
@@ -87,7 +91,7 @@ emulator yet, so expect rough edges.
    to `sdmc:/3ds/3su/imported/`, which you can empty yourself. The progress bar follows
    the bytes written, so it moves inside big files too; B stops, and an interrupted
    archive picks up again on the next start. Already-extracted folders with `.osu` files
-   and audio work too.
+   and audio work too. Or tap Get in song select to download beatmaps over Wi-Fi.
 4. Launch 3su from the Homebrew Launcher.
 
 Audio must be MP3 or Ogg Vorbis. Settings are stored in `sdmc:/3ds/3su/settings.ini`.
@@ -205,7 +209,8 @@ resources/    third-party assets with their own licenses; osu-resources/ is pack
 7. Local multiplayer: spectating, host handover, chat.
 8. Online multiplayer: room chat, reconnecting after a dropped connection.
 9. PC packer tool: `.osz` to a console-friendly pack (DSP-ADPCM audio, scaled images).
-10. Release builds: `.3dsx` and `.cia`.
+10. Release builds: `.3dsx` and `.cia`, listed in Universal Updater.
+11. Beatmap listing: filters (status, stars), fallback mirrors.
 
 ## Legal
 

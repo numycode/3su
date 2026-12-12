@@ -8,7 +8,9 @@
 #include "audio.hpp"
 #include "beatmap.hpp"
 #include "gameplay.hpp"
+#include "http.hpp"
 #include "input.hpp"
+#include "listing.hpp"
 #include "mod_select.hpp"
 #include "multiplayer.hpp"
 #include "skin_config.hpp"
@@ -18,7 +20,7 @@
 
 namespace ui {
 
-enum class ScreenId { SongSelect, Play, Results, Settings, Lobby, Quit };
+enum class ScreenId { SongSelect, Play, Results, Settings, Lobby, Browse, Quit };
 
 struct Pointer {
     bool down = false;     // touched this frame (edge)
@@ -61,7 +63,12 @@ struct AppContext {
         u64 zeroTick = 0;       // when the round's time zero is (everyone's at once)
         uint32_t mods = 0;      // the room's mods
     } multiPlay;
+
+    bool importPending = false; // beatmaps were downloaded: import and rescan before song select
 };
+
+// The system keyboard (blocks until the player is done). False on cancel.
+bool askText(const char* hint, const std::string& initial, size_t maxLen, std::string& out, bool code);
 
 // Multiplayer scoreboard rows (lobby, results, and the play screen's HUD).
 void drawStandings(const core::net::RoomInfo& room, uint16_t selfId, float x, float y, float w, int maxRows,
@@ -82,6 +89,38 @@ private:
     std::string name_;
     bool privateRoom_ = false;   // online: host rooms off the public list
     double listAsked_ = 0.0;     // online: when the room list was last requested
+};
+
+// Beatmap listing: search Mino (catboy.best), preview and download sets
+// into the songs folder (imported on the way back to song select).
+class BrowseScreen {
+public:
+    void enter(AppContext& ctx);
+    ScreenId update(AppContext& ctx, const FrameInput& in);
+    void draw(AppContext& ctx);
+    void leave(AppContext& ctx);
+
+private:
+    void search(const std::string& query, bool more);
+    void select(AppContext& ctx, int index);
+    bool inLibrary(const AppContext& ctx, int setId) const;
+    void startMedia(AppContext& ctx);
+
+    std::string query_;
+    std::vector<core::listing::RemoteSet> sets_;
+    bool endReached_ = false;
+    int cursor_ = 0;
+    float scroll_ = 0.0f;
+    std::string message_;
+    platform::HttpJob searchJob_, downloadJob_, mediaJob_;
+    bool searchMore_ = false;
+    int pagesAsked_ = 0;
+    int downloading_ = -1;          // set id being downloaded
+    std::vector<int> downloaded_;   // set ids downloaded this visit
+    int mediaFor_ = -1;             // beatmap id whose preview is wanted
+    enum class Media { None, Background, Audio } media_ = Media::None;
+    bool previewOn_ = true;
+    u64 selectTick_ = 0;
 };
 
 class SongSelectScreen {
