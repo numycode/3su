@@ -1,0 +1,141 @@
+# AGENTS.md: context for agents working on 3su
+
+3su is a free, open-source circle-clicking rhythm game for the Nintendo 3DS
+(homebrew, devkitPro/libctru, C++17). It plays standard-mode `.osu` beatmaps
+and is meant for playing with friends. The UI and gameplay follow osu!lazer.
+
+## Rules
+
+- Written from scratch. Circl3DS is not a base: don't fork or copy it.
+- Lazer behaviour may be ported, with MIT attribution. Add a row to
+  `THIRD_PARTY_NOTICES.md` for each ported file, naming the upstream file and
+  commit. Reference commits: osu `6de01889181489597befc0aa2e6b2477b8cfd571`,
+  osu-framework `fe47c27`, osu-resources `d59e825`.
+- osu-resources assets (CC BY-NC 4.0) live only in `resources/osu-resources/`,
+  copied unmodified, with their licence, attribution and file table in that
+  folder's README. Nothing from them anywhere else.
+- No osu!/ppy name, logos, wordmark, mascot, fonts or branding in the app or
+  the project. 3su is independent and says so in the README.
+- Free forever. Repo licence is MIT, "Copyright (c) 2026 numycode".
+- Never connect to official osu! servers. Online play only goes through the
+  relay in `server/`, at an address the player enters.
+- Don't deploy the relay or touch numycode's VPS. A deploy needs numycode's ok
+  (see Relay below).
+- Git: work on the assigned `claude/...` branch. No force-push, history
+  rewrite or repo settings changes. No PRs unless asked. Keep GitHub
+  AI/Copilot off.
+- If something is blocked, skip it and say so.
+
+## Layout
+
+```
+source/main.cpp       app loop, screen switching, AppContext
+source/core/          platform-free logic, built for both the host and the 3DS
+  beatmap, curve        .osu parsing, slider paths
+  gameplay, score       hit windows, judgements, scoring, health (lazer rules)
+  difficulty, mods      difficulty adjustments, mod set
+  easing                lazer easing functions
+  hitsounds, pcm        sample banks and lookup, WAV/PCM decoding
+  storyboard            .osb/.osu storyboard parsing and evaluation
+  mp4                   MP4 demuxer for beatmap videos
+  image, zip            image helpers, .osz/.osk archive reading
+  skin_config           skin kinds, skin.ini, combo colours, sound lookup order
+  md5                   beatmap hashes (multiplayer map matching)
+  netplay               core::net: wire format, Room, Session, Transport
+  relay                 core::relay: relay frame protocol, Client (a Transport)
+source/platform/      3DS-specific
+  audio, sfx            NDSP streaming, hit sounds per skin
+  storage               SD layout, .osz/.osk import, settings.ini (Settings)
+  input, image_loader   input, PNG/JPEG decoding
+  video                 New 3DS MVD (hardware H.264)
+  uds_link              local wireless (UDS) Transport
+  relay_link            TCP socket (soc) to the relay, drives core::relay::Client
+source/ui/            screens and drawing (citro2d)
+  gfx, background       primitives, theme, backgrounds with dim/blur
+  skin, skin_draw       sprites and per-skin drawing (Argon, Argon Pro, Triangles, Classic, user)
+  storyboard_view, video_view
+  song_select, play_screen, results_screen, settings_screen, mod_select
+  lobby_screen, multiplayer   multiplayer lobby and Session glue
+server/               3su-relay (Linux), see server/README.md
+tests/                test_main.cpp (core_tests), relay_test.cpp (relay_tests), data/
+resources/osu-resources/   CC BY-NC assets, bundled into romfs
+tools/build-3ds.sh    3DS build in the devkitpro/devkitarm Docker image
+```
+
+The 3DS Makefile builds `source source/core source/platform source/ui`;
+`server/` is host-only. CMake builds `3su_core` plus the tests and, on Unix,
+`3su-relay`.
+
+SD paths: `sdmc:/3ds/3su/` holds `songs/` (drop `.osz` here), `skins/`
+(`.osk` here; imported to `skins/imported`), `skin/` (Classic override
+sprites) and `settings.ini`.
+
+## Build and test
+
+```sh
+# host tests (CI runs these with ASan/UBSan)
+cmake -S . -B build-host -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined"
+cmake --build build-host -j && ctest --test-dir build-host --output-on-failure
+./build-host/core_tests tests/data   # or run directly
+
+# 3DS build (needs Docker; start dockerd if it isn't running)
+tools/build-3ds.sh -j8               # -> 3su.3dsx
+```
+
+CI (`.github/workflows/build.yml`) has two jobs: `core-tests` (the sanitizer
+ctest run above) and `build-3ds` (`make` in the devkitarm image, uploads
+`3su.3dsx`). Every step lands green. Running the 3DS emulator in the cloud
+container was blocked, so hardware testing is done by numycode on a New 2DS XL.
+
+## Done
+
+- Gameplay with lazer rules: circles, sliders, spinners, judgements, score,
+  health, mods, results, song select with previews, settings.
+- Backgrounds with dim and blur; storyboards (toggle); beatmap video (toggle;
+  New 3DS only, Old 3DS falls back to the still background).
+- Skins: Argon (default), Argon Pro, Triangles, Classic, and user skins from
+  `.osk`. Skin picker with a live preview, per-skin hit sounds.
+- Local multiplayer over UDS: host, scan and join, synchronised start, live
+  standings, shared results. Up to 8 players.
+- Online rooms via the relay: public or private rooms, room list, join by a
+  6-character code. Server address in Settings key `relay_server` (empty by
+  default; prompted on first use; START in the online lobby changes it).
+
+## Multiplayer design
+
+- `core::net::Session` is host-authoritative over an abstract `Transport`
+  (UDS or relay). The host sends the room state; clients send hello, ready and
+  scores. The Start message carries a delay, and each console stretches its
+  lead-in so time zero is the same everywhere.
+- Consoles match the room's map by metadata first, then MD5 of the `.osu`.
+- Relay frames are `[u16 LE length][type][fields]`, max 4096 bytes; game
+  packets max 1400. The relay is a plain forwarder. Node 1 is the host, and
+  the room closes when the host leaves.
+
+## Relay status
+
+Written and tested (`relay_tests`, including a real localhost server). Not
+deployed. A deploy needs numycode's ok plus a free TCP port next to Velocity
+on the VPS (default 27461, set with `--port`), the firewall opened for it,
+the binary and a systemd unit (example in `server/README.md`).
+
+## Untested on hardware
+
+- Slider ball look and rotation.
+- Storyboards: placement, performance, additive blending. Blur look.
+- Video: MVD access from the Homebrew Launcher, colour/byte order, scaling
+  above 512 px, B-frame order, sync and seeking.
+- All skin visuals, `.osk` import on SD, skin preview performance.
+- UDS: host/scan/join, beacon data, peers, timeouts, start sync, 8 players.
+- Online: soc init, DNS and connect on Wi-Fi, room list, code entry with the
+  system keyboard, a round between two consoles, Wi-Fi dropping mid-round.
+
+## Known gaps
+
+- Storyboard trigger (T) loops aren't played; no 4:3 storyboard mask.
+- Skin extras: Argon kiai flash, Triangles particles, follow-circle
+  animations, per-skin spinners.
+- Multiplayer: no chat, no reconnect after a drop, no spectating or host
+  handover.
+- Roadmap in `README.md`: calibration wizard, song search and sorting, a PC
+  packer tool, `.cia` release builds.
