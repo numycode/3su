@@ -265,6 +265,15 @@ void StoryboardView::drawRange(double time, bool passing, float dim, bool overla
             countVertices(6);
         }
     };
+    // Like lazer, a storyboard that is not widescreen is cut to its 4:3 area
+    // (x 40..360 on the top screen). The area is centred, so the scissor is
+    // the same whichever way the framebuffer is rotated.
+    const bool mask = !sb_.widescreen;
+    if (mask) {
+        C2D_Flush();
+        C3D_SetScissor(GPU_SCISSOR_NORMAL, 0, static_cast<u32>(kOffsetX), 240,
+                       static_cast<u32>(kOffsetX + 640.0f * kScale));
+    }
     if (overlay) {
         drawLayer(core::SbLayer::Overlay);
     } else {
@@ -273,6 +282,10 @@ void StoryboardView::drawRange(double time, bool passing, float dim, bool overla
         drawLayer(core::SbLayer::Foreground);
     }
     if (additive) setAdditive(false);
+    if (mask) {
+        C2D_Flush();
+        C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
+    }
 }
 
 void StoryboardView::drawLayers(double time, bool passing, float dim) { drawRange(time, passing, dim, false); }
