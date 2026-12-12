@@ -39,6 +39,7 @@ source/core/          platform-free logic, built for both the host and the 3DS
   difficulty, mods      difficulty adjustments, mod set
   easing                lazer easing functions
   hitsounds, pcm        sample banks and lookup, WAV/PCM decoding
+  timestretch           WSOLA tempo change that keeps pitch (DT/HT music)
   storyboard            .osb/.osu storyboard parsing and evaluation
   mp4                   MP4 demuxer for beatmap videos
   image, zip            image helpers, .osz/.osk archive reading
@@ -192,5 +193,8 @@ the binary and a systemd unit (example in `server/README.md`).
   Publishing a release or submitting to Universal-DB needs numycode's own
   yes, and Universal-DB forbids LLM-written submissions, so numycode writes
   those.
+- DT/HT music goes through `core::TimeStretch` (NC still changes the DSP
+  rate). Untested on hardware: CPU cost on an Old 3DS, sound quality, and
+  sync (the stretched position is the nominal one, off by up to ~10 ms).
 - Roadmap in `README.md`: calibration wizard, song search and sorting, a PC
   packer tool.

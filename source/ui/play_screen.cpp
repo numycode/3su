@@ -116,8 +116,9 @@ bool PlayScreen::load(AppContext& ctx, const platform::SongEntry& song, std::str
         ctx.music.setVolume(ctx.settings.musicVolume);
     }
     // DT/NC/HT: the track plays at the mod rate and the song clock follows it.
-    // (DT and HT change pitch too for now: keeping pitch needs time stretching.)
-    ctx.music.setRate(mods_.rate());
+    // DT and HT keep the pitch (tempo); NC moves it (DSP rate).
+    ctx.music.setTempo(mods_.tempo());
+    ctx.music.setRate(mods_.pitchRate());
     clock_.setRate(mods_.rate());
     autoplay_ = mods_.has(core::Mod::Autoplay);
     loadTick_ = svcGetSystemTick();
@@ -167,7 +168,7 @@ void PlayScreen::restart(AppContext& ctx) {
     endTime_ = map_.lastObjectEndTime();
     musicStarted_ = false;
     ctx.music.setVolume(ctx.settings.musicVolume);
-    ctx.music.setRate(mods_.rate()); // undo the fail slow-down
+    ctx.music.setRate(mods_.pitchRate()); // undo the fail slow-down
     if (ctx.music.isOpen()) ctx.music.setPaused(true); // silent until the clock reaches 0
     // In multiplayer the music starts in update() when the clock reaches the shared zero.
     if (startTime_ >= 0.0 && !multi_) {
@@ -426,7 +427,7 @@ ScreenId PlayScreen::update(AppContext& ctx, const FrameInput& in) {
             // Like lazer, the track keeps playing into song select instead of
             // being closed and reopened there.
             if (musicStarted_ && ctx.music.isOpen()) {
-                ctx.music.setRate(mods_.rate());
+                ctx.music.setRate(mods_.pitchRate());
                 ctx.music.setPaused(false);
             }
             leave(ctx, musicStarted_);
@@ -495,7 +496,7 @@ ScreenId PlayScreen::update(AppContext& ctx, const FrameInput& in) {
         double t = msSince(stateTick_);
         double k = std::min(1.0, t / 1500.0);
         ctx.music.setVolume(ctx.settings.musicVolume * static_cast<float>(1.0 - k));
-        ctx.music.setRate(mods_.rate() * (1.0 - 0.75 * k));
+        ctx.music.setRate(mods_.pitchRate() * (1.0 - 0.75 * k));
         if (t > kFailAnimMs && ctx.music.isOpen()) ctx.music.setPaused(true);
         if (multi_ && t > kFailAnimMs) {
             // No retry in a round: on to the results and the room's scores.

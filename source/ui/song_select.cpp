@@ -146,7 +146,8 @@ void SongSelectScreen::updatePreview(AppContext& ctx) {
         return;
     }
     ctx.music.setVolume(ctx.settings.musicVolume * 0.7f);
-    ctx.music.setRate(core::ModSet::fromBits(ctx.settings.mods).rate());
+    ctx.music.setTempo(core::ModSet::fromBits(ctx.settings.mods).tempo());
+    ctx.music.setRate(core::ModSet::fromBits(ctx.settings.mods).pitchRate());
     double start = song.meta.previewTime >= 0 ? song.meta.previewTime : 0.0;
     ctx.music.play(start);
 }
@@ -194,7 +195,10 @@ ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
     if (modSelect_.update(mods, in.down, in.repeat, in.touch.down, in.touch.x, in.touch.y)) {
         if (mods.bits() != ctx.settings.mods) {
             ctx.settings.mods = mods.bits();
-            if (ctx.music.isOpen()) ctx.music.setRate(mods.rate()); // hear the rate right away
+            if (ctx.music.isOpen()) { // hear the rate right away
+                ctx.music.setTempo(mods.tempo());
+                ctx.music.setRate(mods.pitchRate());
+            }
         }
         dragging_ = false;
         return ScreenId::SongSelect;

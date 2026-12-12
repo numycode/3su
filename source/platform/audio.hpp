@@ -7,6 +7,9 @@
 
 #include <memory>
 #include <string>
+#include <vector>
+
+#include "timestretch.hpp"
 
 namespace platform {
 
@@ -46,10 +49,14 @@ public:
     bool playing() const { return started_ && !paused_ && !ended(); }
     bool ended() const;
     void setVolume(float v);
-    // Playback rate (DT/NC 1.5, HT 0.75). Changes the DSP sample rate, so the
-    // pitch moves with it; positionMs stays in track time.
+    // Playback rate (NC 1.5, the fail slow-down). Changes the DSP sample rate,
+    // so the pitch moves with it; positionMs stays in track time.
     void setRate(double rate);
     double rate() const { return rate_; }
+    // Tempo that keeps the pitch (DT 1.5, HT 0.75), through core::TimeStretch.
+    // Changing it while playing restarts the stream where it is.
+    void setTempo(double tempo);
+    double tempo() const { return tempo_; }
 
     // Position of the sample the DSP is playing now, in ms. Advances in
     // DSP-frame steps (~5 ms); smooth it with GameClock.
@@ -76,6 +83,10 @@ private:
     int channel_ = 0;
     float volume_ = 1.0f;
     double rate_ = 1.0;
+    double tempo_ = 1.0;
+    core::TimeStretch stretch_;
+    std::vector<int16_t> stretchIn_; // decoded frames on their way into stretch_
+    double nextSource_ = 0.0;        // source frame of the next stretched output
     volatile int underruns_ = 0;
 
     static constexpr int kBufferCount = 6;

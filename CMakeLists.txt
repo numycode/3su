@@ -17,6 +17,7 @@ add_library(3su_core STATIC
     source/core/relay.cpp
     source/core/json.cpp
     source/core/listing.cpp
+    source/core/timestretch.cpp
     source/core/triangles.cpp
     source/core/gameplay.cpp
     source/core/hitsounds.cpp

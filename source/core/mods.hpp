@@ -54,8 +54,10 @@ public:
 
     // Playback rate: DT/NC 1.5, HT 0.75, otherwise 1.
     double rate() const;
-    // Nightcore keeps the pitch shift; DT and HT should keep pitch (needs time stretching).
+    // Nightcore keeps the pitch shift; DT and HT keep the pitch (time stretching).
     bool pitchFollowsRate() const { return has(Mod::Nightcore); }
+    double tempo() const { return pitchFollowsRate() ? 1.0 : rate(); }     // AudioStream::setTempo
+    double pitchRate() const { return pitchFollowsRate() ? rate() : 1.0; } // AudioStream::setRate
 
     double scoreMultiplier() const;
     bool canFail() const { return !has(Mod::NoFail); }

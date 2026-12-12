@@ -186,6 +186,7 @@ ScreenId BrowseScreen::update(AppContext& ctx, const FrameInput& in) {
             if (ctx.music.open(path, &err)) {
                 ctx.music.setVolume(ctx.settings.musicVolume * 0.7f);
                 ctx.music.setRate(1.0);
+                ctx.music.setTempo(1.0);
                 ctx.music.play(0.0);
             }
         }

@@ -27,6 +27,7 @@
 #include "md5.hpp"
 #include "json.hpp"
 #include "listing.hpp"
+#include "timestretch.hpp"
 #include "triangles.hpp"
 #include "netplay.hpp"
 #include <deque>
@@ -1534,6 +1535,45 @@ struct Link : core::net::Transport {
 
 } // namespace netfake
 
+void testTimeStretch() {
+    std::printf("time stretch\n");
+    const int rate = 44100, seconds = 3;
+    for (int channels : {1, 2}) {
+        for (double tempo : {1.0, 1.5, 0.75}) {
+            std::vector<int16_t> in(static_cast<size_t>(rate * seconds * channels));
+            for (int i = 0; i < rate * seconds; ++i)
+                for (int c = 0; c < channels; ++c)
+                    in[static_cast<size_t>(i * channels + c)] =
+                        static_cast<int16_t>(12000 * std::sin(2 * 3.14159265 * 440.0 * i / rate));
+            core::TimeStretch ts;
+            ts.reset(channels, rate, tempo);
+            std::vector<int16_t> out, buf(static_cast<size_t>(1000 * channels));
+            for (size_t pos = 0; pos < in.size(); pos += static_cast<size_t>(4410 * channels)) {
+                ts.put(&in[pos], static_cast<int>(std::min<size_t>(4410, (in.size() - pos) / channels)));
+                while (int n = ts.take(buf.data(), 1000)) out.insert(out.end(), buf.begin(), buf.begin() + n * channels);
+            }
+            ts.finish();
+            while (int n = ts.take(buf.data(), 1000)) out.insert(out.end(), buf.begin(), buf.begin() + n * channels);
+            CHECK(ts.done());
+            // Length follows the tempo (within a window or two)...
+            double expected = rate * seconds / tempo;
+            double got = static_cast<double>(out.size() / channels);
+            CHECK(std::fabs(got - expected) < rate * 0.1);
+            // ...and the pitch stays: 440 Hz is 880 zero crossings a second.
+            int crossings = 0;
+            size_t from = static_cast<size_t>(rate / 4), to = std::min(out.size() / channels, static_cast<size_t>(expected) - rate / 4);
+            for (size_t i = from + 1; i < to; ++i)
+                if ((out[(i - 1) * channels] < 0) != (out[i * channels] < 0)) ++crossings;
+            double perSecond = crossings * static_cast<double>(rate) / static_cast<double>(to - from);
+            CHECK(std::fabs(perSecond - 880.0) < 880.0 * 0.03);
+            if (channels == 2) CHECK(out.size() > 2 && out[1000] == out[1001]);
+        }
+    }
+    core::TimeStretch odd;
+    odd.reset(2, 44100, std::nan(""));
+    CHECK(odd.tempo() == 1.0);
+}
+
 void testNetplay() {
     std::printf("netplay\n");
     using namespace core::net;
@@ -1799,6 +1839,7 @@ int main(int argc, char** argv) {
     testSkinConfig();
     testMd5();
     testNetplay();
+    testTimeStretch();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

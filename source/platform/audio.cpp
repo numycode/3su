@@ -5,6 +5,7 @@
 #include <tremor/ivorbisfile.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -253,14 +254,33 @@ void AudioStream::close() {
 bool AudioStream::fill(int index) {
     ndspWaveBuf& wb = waveBufs_[index];
     int16_t* data = pcm_ + index * kFramesPerBuffer * 2;
-    int frames = decoder_->read(data, kFramesPerBuffer);
+    int frames = 0;
+    if (tempo_ == 1.0) {
+        frames = decoder_->read(data, kFramesPerBuffer);
+    } else {
+        const int ch = decoder_->channels();
+        while (frames < kFramesPerBuffer) {
+            frames += stretch_.take(data + frames * ch, kFramesPerBuffer - frames);
+            if (frames == kFramesPerBuffer || stretch_.done()) break;
+            int got = decoder_->read(stretchIn_.data(), kFramesPerBuffer);
+            if (got > 0) stretch_.put(stretchIn_.data(), got);
+            else stretch_.finish();
+        }
+    }
     if (frames <= 0) {
         eof_ = true;
         return false;
     }
     LightLock_Lock(&lock_);
     bufStartFrame_[index] = nextFrame_;
-    nextFrame_ += frames;
+    if (tempo_ == 1.0) {
+        nextFrame_ += frames;
+    } else {
+        // Stretched output covers `tempo` source frames per frame, on average.
+        bufStartFrame_[index] = static_cast<int64_t>(nextSource_);
+        nextSource_ += frames * tempo_;
+        nextFrame_ = static_cast<int64_t>(nextSource_);
+    }
     LightLock_Unlock(&lock_);
 
     wb.data_vaddr = data;
@@ -280,6 +300,11 @@ void AudioStream::play(double ms) {
     if (frame > 0) decoder_->seek(frame);
     else decoder_->seek(0);
     startFrame_ = nextFrame_ = frame;
+    nextSource_ = static_cast<double>(frame);
+    if (tempo_ != 1.0) {
+        stretch_.reset(decoder_->channels(), decoder_->rate(), tempo_);
+        stretchIn_.resize(static_cast<size_t>(kFramesPerBuffer) * 2);
+    }
 
     std::memset(waveBufs_, 0, sizeof(waveBufs_));
     for (int i = 0; i < kBufferCount; ++i) {
@@ -320,6 +345,17 @@ void AudioStream::setRate(double rate) {
     if (audioAvailable() && started_ && decoder_) ndspChnSetRate(channel_, static_cast<float>(decoder_->rate() * rate_));
 }
 
+void AudioStream::setTempo(double tempo) {
+    tempo = std::isfinite(tempo) && tempo > 0.0 ? std::clamp(tempo, 0.25, 4.0) : 1.0;
+    if (tempo == tempo_) return;
+    double at = started_ ? positionMs() : 0.0;
+    bool wasPaused = paused_;
+    tempo_ = tempo;
+    if (!started_ || !decoder_) return;
+    play(at);
+    if (wasPaused) setPaused(true);
+}
+
 void AudioStream::setVolume(float v) {
     volume_ = std::clamp(v, 0.0f, 1.0f);
     if (!audioAvailable()) return;
@@ -346,7 +382,7 @@ double AudioStream::positionMs() const {
     int64_t queuedMin = -1;
     for (int i = 0; i < kBufferCount; ++i) {
         if (waveBufs_[i].status == NDSP_WBUF_PLAYING) {
-            frame = bufStartFrame_[i] + ndspChnGetSamplePos(channel_);
+            frame = bufStartFrame_[i] + static_cast<int64_t>(ndspChnGetSamplePos(channel_) * tempo_);
             break;
         }
         if (waveBufs_[i].status == NDSP_WBUF_QUEUED && (queuedMin < 0 || bufStartFrame_[i] < queuedMin))
