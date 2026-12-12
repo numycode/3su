@@ -14,6 +14,7 @@
 #include "mod_select.hpp"
 #include "multiplayer.hpp"
 #include "skin_config.hpp"
+#include "skin_draw.hpp"
 #include "storage.hpp"
 #include "storyboard_view.hpp"
 #include "video_view.hpp"
@@ -213,6 +214,8 @@ private:
     bool stylusDown_ = false;
     size_t soundedResults_ = 0; // results already given their hit sounds
     int soundCombo_ = 0;
+    std::vector<look::FollowAnim> follow_; // per object (sliders use theirs)
+    std::vector<bool> followTracking_;
 };
 
 class SettingsScreen {

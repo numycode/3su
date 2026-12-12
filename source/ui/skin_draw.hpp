@@ -36,7 +36,31 @@ BodyStyle sliderBody(float r, Rgba combo, float alpha, Rgba under);
 // The ball, `angle` the direction of travel, `elapsed` ms since the slider
 // started, `velocity` in osu!px per ms (legacy frame rate).
 void sliderBall(core::Vec2 ball, float r, Rgba combo, float angle, double elapsed, double velocity);
-void followCircle(core::Vec2 ball, float r, Rgba combo);
+// The follow circle's scale and alpha over time (lazer's FollowCircle:
+// Argon/Default animations, or LegacyFollowCircle for sprite skins).
+class FollowAnim {
+public:
+    void press(double t);   // tracking starts
+    void release(double t); // tracking stops before the end
+    void tick(double t);    // a tick or repeat was hit
+    void end(double t);     // the slider ended with a hit tail
+    void miss(double t);    // a tick, repeat or the tail was missed
+    float scale(double t) const;
+    float alpha(double t) const;
+
+private:
+    struct Tween {
+        double t0 = 0, dur = 0;
+        float from = 0, to = 0;
+        int easing = 0;
+        float at(double t) const;
+    };
+    void scaleTo(double t, float to, double dur, int easing);
+    void fadeTo(double t, float to, double dur, int easing);
+    Tween scale_[2] = {{0, 0, 1, 1, 0}, {}}; // [1] runs after [0] (Then)
+    Tween alpha_ = {0, 0, 0, 0, 0};
+};
+void followCircle(core::Vec2 ball, float r, Rgba combo, const FollowAnim& anim, double t);
 void sliderTick(core::Vec2 p, float r, Rgba combo, float alpha);
 // Repeat arrow at `at`, pointing along `dir` (unit vector). `time` drives the pulse.
 void reverseArrow(core::Vec2 at, core::Vec2 dir, float r, Rgba combo, float alpha, double time);

@@ -154,6 +154,8 @@ void PlayScreen::restart(AppContext& ctx) {
     lastCombo_ = 0;
     soundedResults_ = 0;
     soundCombo_ = 0;
+    follow_.assign(map_.objects.size(), look::FollowAnim());
+    followTracking_.assign(map_.objects.size(), false);
     cursorVisible_ = false;
     padCursor_ = {core::kPlayfieldWidth / 2.0f, core::kPlayfieldHeight / 2.0f};
     padHeld_ = 0;
@@ -211,6 +213,16 @@ void PlayScreen::playHitSounds() {
         const core::HitObject& o = map_.objects[static_cast<size_t>(r.objectIndex)];
         bool hit = r.type != core::HitResult::Miss && r.type != core::HitResult::None &&
                    r.type != core::HitResult::IgnoreMiss && r.type != core::HitResult::LargeTickMiss;
+        // Follow circle (lazer's FollowCircle.updateStateTransforms).
+        if (static_cast<size_t>(r.objectIndex) < follow_.size()) {
+            look::FollowAnim& f = follow_[static_cast<size_t>(r.objectIndex)];
+            bool nested = r.kind == core::JudgedKind::SliderTick || r.kind == core::JudgedKind::SliderRepeat;
+            if (nested || r.kind == core::JudgedKind::SliderTail) {
+                if (!hit) f.miss(r.time);
+                else if (nested) f.tick(r.time);
+                else f.end(o.endTime); // the slider's end, not the tail's leniency point
+            }
+        }
         if (!hit) continue;
         float pan = static_cast<float>((o.pos.x / 512.0 - 0.5) * 0.6);
         std::vector<core::SampleRequest> played;
@@ -598,11 +610,21 @@ void PlayScreen::drawPlayfield(AppContext&) {
                 look::reverseArrow(sa, (toScreen(towards) - sa).normalized(), r, combo, alpha, t);
             }
 
-            // Ball and follow circle while active.
+            // Ball while active; the follow circle while its animation shows.
+            if (k < follow_.size()) {
+                if (!s.finished && s.tracking != followTracking_[k]) {
+                    followTracking_[k] = s.tracking;
+                    double at = std::max(t, o.time);
+                    if (s.tracking) follow_[k].press(at);
+                    else follow_[k].release(at);
+                }
+                if (t >= o.time)
+                    look::followCircle(toScreen(core::sliderBallPosition(o, std::min(t, o.endTime))), r, combo,
+                                       follow_[k], t);
+            }
             if (t >= o.time && t <= o.endTime && !s.finished) {
                 core::Vec2 ball = toScreen(core::sliderBallPosition(o, t));
                 look::sliderBall(ball, r, combo, ballAngle(o, t), t - o.time, o.velocity);
-                if (s.tracking) look::followCircle(ball, r, combo);
             }
 
             // Head circle until it is hit or missed.

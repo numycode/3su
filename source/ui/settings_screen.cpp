@@ -325,7 +325,9 @@ void SettingsScreen::draw(AppContext& ctx) {
         float k = static_cast<float>(phase / 1200.0);
         core::Vec2 ball{b.x + (e.x - b.x) * k, b.y};
         look::sliderBall(ball, r, c1, 0.0f, phase, 0.3);
-        look::followCircle(ball, r * 0.5f, c1);
+        look::FollowAnim held;
+        held.press(0);
+        look::followCircle(ball, r * 0.5f, c1, held, 1000);
         look::hitCircle(b, r, c1, 1.0f, 2, true);
         look::cursor(core::Vec2{ball.x + 6, ball.y + 10}, 0.55f);
     }

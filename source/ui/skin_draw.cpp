@@ -115,12 +115,12 @@ void argonBall(Vec2 b, float r, Rgba combo, float angle) {
     line(c.x, c.y, tip.x, tip.y, std::max(1.5f, 5.0f * u), Rgba(1, 1, 1, 1));
 }
 
-void argonFollow(Vec2 b, float r, Rgba combo) {
-    // 128 units scaled by FOLLOW_AREA (2.4), additive; 4 unit border.
-    const float u = r / 64.0f * 2.4f;
+void argonFollow(Vec2 b, float r, Rgba combo, float scale, float a) {
+    // 128 units scaled by the animation (FOLLOW_AREA 2.4 when tracking), additive; 4 unit border.
+    const float u = r / 64.0f * scale;
     setAdditive(true);
-    circleGradientV(b.x, b.y, 64.0f * u, combo.withAlpha(0.3f), darken(combo, 0.5f).withAlpha(0.3f));
-    ringGradientV(b.x, b.y, 64.0f * u, 4.0f * u, combo, darken(combo, 0.5f), 48);
+    circleGradientV(b.x, b.y, 64.0f * u, combo.withAlpha(0.3f * a), darken(combo, 0.5f).withAlpha(0.3f * a));
+    ringGradientV(b.x, b.y, 64.0f * u, 4.0f * u, combo.withAlpha(a), darken(combo, 0.5f).withAlpha(a), 48);
     setAdditive(false);
 }
 
@@ -197,13 +197,13 @@ void trianglesBall(Vec2 b, float r, Rgba combo) {
     ring(b.x, b.y, r, 10.0f * r / 64.0f, Rgba(1, 1, 1, 1), 32);
 }
 
-void trianglesFollow(Vec2 b, float r) {
+void trianglesFollow(Vec2 b, float r, float scale, float a) {
     // DefaultFollowCircle: orange 5 unit border, additive, fill at 0.2.
-    const float u = r / 64.0f * 2.4f;
+    const float u = r / 64.0f * scale;
     const Rgba orange(1.0f, 165 / 255.0f, 0.0f, 1.0f);
     setAdditive(true);
-    circle(b.x, b.y, 64.0f * u, orange.withAlpha(0.2f));
-    ring(b.x, b.y, 64.0f * u, 5.0f * u, orange, 48);
+    circle(b.x, b.y, 64.0f * u, orange.withAlpha(0.2f * a));
+    ring(b.x, b.y, 64.0f * u, 5.0f * u, orange.withAlpha(a), 48);
     setAdditive(false);
 }
 
@@ -388,13 +388,93 @@ void sliderBall(Vec2 ball, float r, Rgba combo, float angle, double elapsed, dou
     else legacyBall(ball, r, combo, angle, elapsed, velocity);
 }
 
-void followCircle(Vec2 ball, float r, Rgba combo) {
+namespace {
+bool lazerFollow() {
+    SkinKind k = skin().kind();
+    return isArgon(k) || k == SkinKind::Triangles;
+}
+constexpr float kFollowArea = 2.4f; // DrawableSliderBall.FOLLOW_AREA
+constexpr int kOut = 1, kIn = 2;
+} // namespace
+
+float FollowAnim::Tween::at(double t) const {
+    if (t < t0) return from;
+    if (dur <= 0 || t >= t0 + dur) return to;
+    return from + (to - from) * ease(easing, (t - t0) / dur);
+}
+
+float FollowAnim::scale(double t) const {
+    return scale_[1].dur > 0 && t >= scale_[1].t0 ? scale_[1].at(t) : scale_[0].at(t);
+}
+
+float FollowAnim::alpha(double t) const { return std::clamp(alpha_.at(t), 0.0f, 1.0f); }
+
+// A new transform starts from the current value and drops queued ones (osu-framework).
+void FollowAnim::scaleTo(double t, float to, double dur, int easing) {
+    scale_[0] = {t, dur, scale(t), to, easing};
+    scale_[1] = {};
+}
+
+void FollowAnim::fadeTo(double t, float to, double dur, int easing) { alpha_ = {t, dur, alpha(t), to, easing}; }
+
+void FollowAnim::press(double t) {
+    if (lazerFollow()) {
+        if (alpha(t) < 1e-3f) scaleTo(t, 1, 0, 0);
+        scaleTo(t, kFollowArea, 300, kOutQuint);
+        fadeTo(t, 1, 300, kOutQuint);
+    } else {
+        // shortcut: lazer shortens these to the time left in the slider; full length here
+        scaleTo(t, 1, 0, 0);
+        scaleTo(t, 2, 180, kOut);
+        fadeTo(t, 0, 0, 0);
+        fadeTo(t, 1, 60, 0);
+    }
+}
+
+void FollowAnim::release(double t) {
+    if (!lazerFollow()) return;
+    scaleTo(t, kFollowArea * 1.2f, 150, kOutQuint);
+    fadeTo(t, 0, 150, kOutQuint);
+}
+
+void FollowAnim::tick(double t) {
+    if (lazerFollow()) {
+        if (scale(t) < kFollowArea * 0.98f) return;
+        scaleTo(t, kFollowArea * 1.08f, 40, kOutQuint);
+        scale_[1] = {t + 40, 200, kFollowArea * 1.08f, kFollowArea, kOutQuint};
+    } else {
+        if (scale(t) < 2.0f) return;
+        scaleTo(t, 2.2f, 0, 0);
+        scaleTo(t, 2.0f, 200, 0);
+    }
+}
+
+void FollowAnim::end(double t) {
+    if (lazerFollow()) {
+        scaleTo(t, 1, 300, kOutQuint);
+        fadeTo(t, 0, 150, kOutQuint);
+    } else {
+        scaleTo(t, 1.6f, 200, kOut);
+        fadeTo(t, 0, 200, kIn);
+    }
+}
+
+void FollowAnim::miss(double t) {
+    if (lazerFollow()) return; // OnSliderBreak is empty on Argon and Default
+    scaleTo(t, 4, 100, 0);
+    fadeTo(t, 0, 100, 0);
+}
+
+void followCircle(Vec2 ball, float r, Rgba combo, const FollowAnim& anim, double t) {
+    float a = anim.alpha(t), sc = anim.scale(t);
+    if (a <= 0.0f) return;
     const Skin& sk = skin();
     SkinKind k = sk.kind();
-    if (isArgon(k)) argonFollow(ball, r, combo);
-    else if (k == SkinKind::Triangles) trianglesFollow(ball, r);
-    else if (sk.has(Sprite::FollowCircle)) sk.draw(Sprite::FollowCircle, ball.x, ball.y, skinUnit(r), Rgba(1, 1, 1, 1));
-    else ring(ball.x, ball.y, r * 2.0f, 2.5f, combo.withAlpha(0.8f), 40);
+    // Legacy scale 2 is the sprite at its own size (LegacyFollowCircle halves the content).
+    if (isArgon(k)) argonFollow(ball, r, combo, sc, a);
+    else if (k == SkinKind::Triangles) trianglesFollow(ball, r, sc, a);
+    else if (sk.has(Sprite::FollowCircle)) sk.draw(Sprite::FollowCircle, ball.x, ball.y, skinUnit(r) * sc / 2, Rgba(1, 1, 1, a));
+    else ring(ball.x, ball.y, r * sc, 2.5f, combo.withAlpha(0.8f * a), 40);
 }
 
 void sliderTick(Vec2 p, float r, Rgba combo, float alpha) {
