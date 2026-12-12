@@ -13,7 +13,7 @@
 namespace platform {
 namespace {
 
-const char* const kSkinDir = "sdmc:/3ds/3su/skin";
+const char* const kClassicOverrideDir = "sdmc:/3ds/3su/skin";
 constexpr u32 kMaxFrames = 44100 * 6; // longer files are cut (hit sounds are short)
 
 std::string lower(std::string s) {
@@ -101,22 +101,28 @@ Sfx& Sfx::get() {
 const Sound* Sfx::skinSound(const std::string& name) {
     auto it = skin_.find(name);
     if (it != skin_.end()) return it->second.data ? &it->second : nullptr;
+    // The folder a skin's own sounds come from: the user skin's folder, or
+    // the Classic override folder.
+    std::string dir = kind_ == core::SkinKind::User ? userPath_
+                      : kind_ == core::SkinKind::Classic ? std::string(kClassicOverrideDir)
+                                                         : std::string();
     if (!skinListed_) {
-        skinFiles_ = listFolder(kSkinDir);
+        if (!dir.empty()) skinFiles_ = listFolder(dir);
         skinListed_ = true;
     }
     Sound s;
     for (const char* ext : {".wav", ".ogg", ".mp3"}) {
         std::string file = lower(name) + ext;
-        if (skinFiles_.count(file)) {
-            s = loadFile(std::string(kSkinDir) + "/" + file);
+        if (!dir.empty() && skinFiles_.count(file)) {
+            s = loadFile(dir + "/" + file);
             if (s.data) break;
         }
     }
-    if (!s.data) {
-        // Bundled CC BY-NC samples in RomFS (resources/osu-resources).
-        std::string bundled = core::bundledSoundPath(name);
-        if (!bundled.empty()) s = loadFile("romfs:/" + bundled);
+    // Bundled CC BY-NC samples in RomFS (resources/osu-resources), in the
+    // built-in skin's order.
+    for (const std::string& path : core::skinSoundPaths(kind_, name)) {
+        if (s.data) break;
+        s = loadFile("romfs:/" + path);
     }
     if (!s.data) {
         core::PcmSample p;
@@ -155,6 +161,22 @@ const Sound* Sfx::beatmapPathSound(const std::string& relPath) {
 
 void Sfx::playBeatmapFile(const std::string& relPath, float volume) { start(beatmapPathSound(relPath), volume, 0.0f); }
 void Sfx::preloadBeatmapFile(const std::string& relPath) { beatmapPathSound(relPath); }
+
+void Sfx::setSkin(core::SkinKind kind, const std::string& userPath) {
+    if (kind == kind_ && userPath == userPath_) return;
+    stopAll();
+    // Some names share a buffer (rank-* falls back to menu-confirm).
+    std::unordered_set<int16_t*> freed;
+    for (auto& [k, snd] : skin_) {
+        if (snd.data && freed.insert(snd.data).second) linearFree(snd.data);
+        snd = {};
+    }
+    skin_.clear();
+    skinFiles_.clear();
+    skinListed_ = false;
+    kind_ = kind;
+    userPath_ = userPath;
+}
 
 void Sfx::setBeatmapFolder(const std::string& folder) {
     if (folder == folder_) return;

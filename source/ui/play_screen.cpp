@@ -8,6 +8,7 @@
 #include "screens.hpp"
 #include "sfx.hpp"
 #include "skin.hpp"
+#include "skin_draw.hpp"
 
 namespace ui {
 namespace {
@@ -32,8 +33,11 @@ core::Vec2 toOsu(float sx, float sy) { return {(sx - kOffsetX) / kScale, (sy - k
 
 double msSince(u64 tick) { return (static_cast<double>(svcGetSystemTick()) - static_cast<double>(tick)) / kTicksPerMs; }
 
+// The beatmap's own combo colours win; otherwise the skin's (lazer default).
 Rgba comboColor(const core::Beatmap& m, int index) {
-    const core::Color& c = m.comboColors[static_cast<size_t>(index) % m.comboColors.size()];
+    const std::vector<core::Color>& list = m.customComboColors ? m.comboColors : skin().comboColours();
+    if (list.empty()) return Rgba(1, 1, 1, 1);
+    const core::Color& c = list[static_cast<size_t>(index) % list.size()];
     return Rgba(c.r / 255.0f, c.g / 255.0f, c.b / 255.0f, 1.0f);
 }
 
@@ -52,109 +56,38 @@ constexpr double kFailAnimMs = 1500.0;
 constexpr float kMenuX = 44.0f, kMenuW = 226.0f, kMenuH = 36.0f;
 float menuButtonY(int i) { return 70.0f + i * 46.0f; }
 
-// Skin sprites are sized in legacy pixels, where a 128 px hit circle is the
-// object's diameter.
-float skinUnit(float r) { return r / 64.0f; }
-
-void drawHitCircle(core::Vec2 s, float r, Rgba combo, float alpha, int number, float scale = 1.0f) {
-    float rr = r * scale;
-    const Skin& sk = skin();
-    if (sk.has(Sprite::HitCircle) && sk.has(Sprite::HitCircleOverlay)) {
-        float u = skinUnit(rr);
-        sk.draw(Sprite::HitCircle, s.x, s.y, u, combo.fade(alpha));
-        if (number > 0 && !sk.drawNumber(number, s.x, s.y, u * 0.8f, Rgba(1, 1, 1, alpha))) {
-            char buf[12];
-            std::snprintf(buf, sizeof(buf), "%d", number);
-            textCentered(buf, s.x, s.y, 0.028f * rr, Rgba(1, 1, 1, alpha));
-        }
-        sk.draw(Sprite::HitCircleOverlay, s.x, s.y, u, Rgba(1, 1, 1, alpha));
-        return;
-    }
-    circle(s.x, s.y, rr * 1.04f, Rgba(0, 0, 0, 0.35f * alpha));
-    circle(s.x, s.y, rr, Rgba(1, 1, 1, alpha));
-    circle(s.x, s.y, rr * 0.84f, mix(scaleRgb(combo, 0.55f), combo, 0.6f).fade(alpha));
-    circle(s.x, s.y, rr * 0.62f, combo.fade(alpha));
-    if (number > 0) {
-        char buf[12];
-        std::snprintf(buf, sizeof(buf), "%d", number);
-        textCentered(buf, s.x, s.y, 0.028f * rr, Rgba(1, 1, 1, alpha));
-    }
-}
-
-// Slider bodies are stamped circles in opaque colours (alpha is faked by
-// mixing with the background), so overlapping stamps do not band.
+// Slider bodies are stamped discs in opaque colours (alpha is faked by
+// mixing with the background), so overlapping stamps do not band. The skin
+// gives the radii and colours of the passes, outside in.
 void drawSliderBody(const core::HitObject& o, float r, Rgba combo, float alpha, float snake) {
     if (o.path.size() < 2) return;
     const float total = o.pathLength.back() * std::clamp(snake, 0.0f, 1.0f);
-    Rgba border = mix(theme::background, Rgba(1, 1, 1, 1), alpha * 0.95f);
-    Rgba body = mix(theme::background, mix(theme::background, combo, 0.35f), alpha);
+    const look::BodyStyle st = look::sliderBody(r, combo, alpha, theme::background);
+    if (st.passes <= 0) return;
     // Stamps overlap enough to look smooth up to about half a radius apart, so
     // long sliders get wider spacing instead of more stamps; and never spend
     // more than a share of what is left in the frame's vertex buffer.
-    const int budget = static_cast<int>(std::min<size_t>(vertexBudgetLeft() / 4, 2 * 6 * 150)) / (2 * 6);
+    const int budget =
+        static_cast<int>(std::min<size_t>(vertexBudgetLeft() / 4, 2 * 6 * 150)) / (st.passes * 6);
     const int maxStamps = std::max(8, budget);
     float spacing = std::max(2.0f, r * 0.3f) / kScale; // in osu!px
     spacing = std::max(spacing, total / static_cast<float>(maxStamps));
     int count = std::min(maxStamps, static_cast<int>(total / spacing) + 1);
-    for (int pass = 0; pass < 2; ++pass) {
-        float radius = pass == 0 ? r : r * 0.84f;
-        Rgba c = pass == 0 ? border : body;
+    for (int pass = 0; pass < st.passes; ++pass) {
         for (int i = 0; i <= count; ++i) {
             float d = std::min(total, spacing * static_cast<float>(i));
             core::Vec2 p = toScreen(core::pathPositionAt(o.path, o.pathLength, d / o.pathLength.back()));
-            circle(p.x, p.y, radius, c);
+            circle(p.x, p.y, st.radius[pass], st.colour[pass]);
         }
     }
 }
 
-// Legacy slider ball (LegacySliderBall): a dark base, the sliderb frames
-// tinted with the combo colour (the default skin allows ball tint), turned
-// to face the direction of travel and animated faster on faster sliders,
-// and the shine added on top. Base and shine do not turn.
-void drawSkinnedBall(const core::HitObject& o, double t, core::Vec2 ball, float r, Rgba combo) {
-    const Skin& sk = skin();
-    const float u = skinUnit(r);
-    // Direction of travel, from a point a little further along.
+// Direction the ball travels in at `t`, in radians.
+float ballAngle(const core::HitObject& o, double t) {
     core::Vec2 ahead = toScreen(core::sliderBallPosition(o, std::min(o.endTime, t + 8.0)));
     core::Vec2 behind = toScreen(core::sliderBallPosition(o, std::max(o.time, t - 8.0)));
     core::Vec2 dir = ahead - behind;
-    float angle = (dir.x * dir.x + dir.y * dir.y) > 1e-6f ? std::atan2(dir.y, dir.x) : 0.0f;
-    constexpr double kSixtyFrame = 1000.0 / 60.0;
-    double delay = std::max(kSixtyFrame, o.velocity > 0.0 ? 0.15 / o.velocity * kSixtyFrame : kSixtyFrame);
-    int frames = std::max(1, sk.sliderBallFrames());
-    int frame = static_cast<int>(std::max(0.0, t - o.time) / delay) % frames;
-
-    sk.draw(Sprite::SliderBallNd, ball.x, ball.y, u, Rgba(5 / 255.0f, 5 / 255.0f, 5 / 255.0f, 1));
-    sk.draw(static_cast<Sprite>(static_cast<int>(Sprite::SliderBall) + frame), ball.x, ball.y, u, combo.withAlpha(1),
-            angle);
-    if (sk.has(Sprite::SliderBallSpec)) {
-        setAdditive(true);
-        sk.draw(Sprite::SliderBallSpec, ball.x, ball.y, u, Rgba(1, 1, 1, 1));
-        setAdditive(false);
-    }
-}
-
-void drawApproach(core::Vec2 s, float r, float scale, Rgba c) {
-    if (skin().has(Sprite::ApproachCircle)) {
-        skin().draw(Sprite::ApproachCircle, s.x, s.y, skinUnit(r) * scale, c);
-        return;
-    }
-    ring(s.x, s.y, r * scale, 2.0f, c, 40);
-}
-
-void drawReverseArrow(core::Vec2 at, core::Vec2 towards, float r, float alpha) {
-    core::Vec2 dir = (towards - at).normalized();
-    if (skin().has(Sprite::ReverseArrow)) {
-        skin().draw(Sprite::ReverseArrow, at.x, at.y, skinUnit(r), Rgba(1, 1, 1, alpha), std::atan2(dir.y, dir.x));
-        return;
-    }
-    core::Vec2 n{-dir.y, dir.x};
-    float s = r * 0.45f;
-    core::Vec2 tip = at + dir * s;
-    core::Vec2 a = at - dir * (s * 0.4f) + n * s;
-    core::Vec2 b = at - dir * (s * 0.4f) - n * s;
-    line(a.x, a.y, tip.x, tip.y, 2.5f, Rgba(1, 1, 1, alpha));
-    line(b.x, b.y, tip.x, tip.y, 2.5f, Rgba(1, 1, 1, alpha));
+    return (dir.x * dir.x + dir.y * dir.y) > 1e-6f ? std::atan2(dir.y, dir.x) : 0.0f;
 }
 
 } // namespace
@@ -566,7 +499,7 @@ void PlayScreen::drawPlayfield(AppContext&) {
          Rgba::hex(0x191a22, backgrounds().hasImage() ? 0.5f : 1.0f));
 
     while (drawStart_ < objs.size() && states[drawStart_].finished &&
-           states[drawStart_].judgedAt + 400.0 < t)
+           states[drawStart_].judgedAt + 900.0 < t)
         ++drawStart_;
 
     size_t end = drawStart_;
@@ -618,10 +551,7 @@ void PlayScreen::drawPlayfield(AppContext&) {
                 if (tick.time > o.time + o.spanDuration * (std::max(0.0, std::floor((t - o.time) / o.spanDuration)) + 1))
                     continue;
                 core::Vec2 tp = toScreen(core::pathPositionAt(o.path, o.pathLength, tick.progress));
-                if (skin().has(Sprite::SliderTick))
-                    skin().draw(Sprite::SliderTick, tp.x, tp.y, skinUnit(r), Rgba(1, 1, 1, alpha));
-                else
-                    circle(tp.x, tp.y, r * 0.14f, Rgba(1, 1, 1, alpha));
+                look::sliderTick(tp, r, combo, alpha);
             }
 
             // Reverse arrows.
@@ -630,49 +560,37 @@ void PlayScreen::drawPlayfield(AppContext&) {
                 bool atEnd = (span % 2) == 0;
                 core::Vec2 at = atEnd ? o.path.back() : o.path.front();
                 core::Vec2 towards = atEnd ? o.path[o.path.size() - 2] : o.path[1];
-                drawReverseArrow(toScreen(at), toScreen(towards), r, alpha);
+                core::Vec2 sa = toScreen(at);
+                look::reverseArrow(sa, (toScreen(towards) - sa).normalized(), r, combo, alpha, t);
             }
 
             // Ball and follow circle while active.
             if (t >= o.time && t <= o.endTime && !s.finished) {
                 core::Vec2 ball = toScreen(core::sliderBallPosition(o, t));
-                const Skin& sk = skin();
-                if (sk.has(Sprite::SliderBall)) {
-                    drawSkinnedBall(o, t, ball, r, combo);
-                    if (s.tracking && sk.has(Sprite::FollowCircle))
-                        sk.draw(Sprite::FollowCircle, ball.x, ball.y, skinUnit(r), Rgba(1, 1, 1, 1));
-                    else if (s.tracking)
-                        ring(ball.x, ball.y, r * 2.0f, 2.5f, combo.withAlpha(0.8f), 40);
-                } else {
-                    if (s.tracking) ring(ball.x, ball.y, r * 2.0f, 2.5f, combo.withAlpha(0.8f), 40);
-                    circle(ball.x, ball.y, r * 0.8f, Rgba(1, 1, 1, 1));
-                    circle(ball.x, ball.y, r * 0.66f, combo);
-                }
+                look::sliderBall(ball, r, combo, ballAngle(o, t), t - o.time, o.velocity);
+                if (s.tracking) look::followCircle(ball, r, combo);
             }
 
             // Head circle until it is hit or missed.
             if (!s.headJudged) {
-                drawHitCircle(sp, r, combo, circleAlpha, o.comboNumber);
+                look::hitCircle(sp, r, combo, circleAlpha, o.comboNumber, true);
                 float approach = 1.0f + 3.0f * (1.0f - clamp01((t - appear) / d.preempt));
-                if (!hidden) drawApproach(sp, r, approach, combo.fade(fadeIn));
-            } else if (s.headHit && t - s.headTime < 200.0) {
-                float k = clamp01((t - s.headTime) / 200.0);
-                drawHitCircle(sp, r, combo, 1.0f - k, 0, 1.0f + 0.4f * k);
+                if (!hidden) look::approach(sp, r, approach, combo, fadeIn);
+            } else if (s.headHit) {
+                look::hitCircleHit(sp, r, combo, t - s.headTime);
             }
             continue;
         }
 
         // Circle.
         if (s.result == core::Judgement::None) {
-            drawHitCircle(sp, r, combo, circleAlpha, o.comboNumber);
+            look::hitCircle(sp, r, combo, circleAlpha, o.comboNumber, false);
             float approach = 1.0f + 3.0f * (1.0f - clamp01((t - appear) / d.preempt));
-            if (!hidden) drawApproach(sp, r, approach, combo.fade(fadeIn));
+            if (!hidden) look::approach(sp, r, approach, combo, fadeIn);
         } else if (s.result != core::Judgement::Miss) {
-            float k = clamp01((t - s.judgedAt) / 200.0);
-            if (k < 1.0f) drawHitCircle(sp, r, combo, 1.0f - k, 0, 1.0f + 0.4f * k);
+            look::hitCircleHit(sp, r, combo, t - s.judgedAt);
         } else {
-            float k = clamp01((t - s.judgedAt) / 150.0);
-            if (k < 1.0f) drawHitCircle(sp, r, mix(combo, theme::miss, 0.6f), 0.6f * (1.0f - k), o.comboNumber);
+            look::hitCircleMiss(sp, r, combo, t - s.judgedAt, o.comboNumber);
         }
     }
 
@@ -692,12 +610,7 @@ void PlayScreen::drawPlayfield(AppContext&) {
 
     if (cursorVisible_) {
         core::Vec2 c = toScreen(cursor_);
-        if (skin().has(Sprite::Cursor)) {
-            skin().draw(Sprite::Cursor, c.x, c.y, kScale * 0.6f, Rgba(1, 1, 1, 1));
-        } else {
-            ring(c.x, c.y, 7.0f, 2.0f, Rgba(1, 1, 1, 0.9f), 20);
-            circle(c.x, c.y, 2.5f, theme::accent);
-        }
+        look::cursor(c, kScale);
     }
 
     if (state_ == State::Playing && canSkip()) {

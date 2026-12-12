@@ -11,6 +11,7 @@ add_library(3su_core STATIC
     source/core/curve.cpp
     source/core/difficulty.cpp
     source/core/easing.cpp
+    source/core/skin_config.cpp
     source/core/gameplay.cpp
     source/core/hitsounds.cpp
     source/core/image.cpp

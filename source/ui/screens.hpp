@@ -10,6 +10,7 @@
 #include "gameplay.hpp"
 #include "input.hpp"
 #include "mod_select.hpp"
+#include "skin_config.hpp"
 #include "storage.hpp"
 #include "storyboard_view.hpp"
 #include "video_view.hpp"
@@ -149,9 +150,13 @@ public:
     void draw(AppContext& ctx);
 
 private:
+    void stepSkin(AppContext& ctx, int dir);
+
     int cursor_ = 0;
     int dragging_ = -1;
     float scroll_ = 0.0f; // list scroll in pixels, follows the cursor
+    std::vector<core::SkinChoice> skins_;
+    int skinIndex_ = 0;
 };
 
 class ResultsScreen {

@@ -3,16 +3,20 @@
 // highlighted option's description and a preview on the top screen.
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 #include "gfx.hpp"
 #include "screens.hpp"
 #include "sfx.hpp"
+#include "skin.hpp"
+#include "skin_draw.hpp"
+#include "storage.hpp"
 
 namespace ui {
 namespace {
 
-enum class Kind { Slider, Toggle, Action };
+enum class Kind { Slider, Toggle, Choice, Action };
 
 struct Item {
     const char* section;
@@ -22,6 +26,7 @@ struct Item {
 };
 
 enum ItemId {
+    kSkin,
     kMusicVolume,
     kEffectVolume,
     kAudioOffset,
@@ -41,9 +46,13 @@ enum ItemId {
 };
 
 const Item kItems[kItemCount] = {
+    {"Skin", "Skin",
+     "Argon (lazer's default), Argon Pro, Triangles, Classic, or a skin you imported. Put .osk files in "
+     "sdmc:/3ds/3su/skins/ and they are imported at the next start. Left/right or A to change.",
+     Kind::Choice},
     {"Audio", "Music volume", "Volume of the music in song select and gameplay.", Kind::Slider},
     {"Audio", "Effect volume",
-     "Volume of hit sounds and menu sounds. Beatmaps' own samples are used first, then sdmc:/3ds/3su/skin, then 3su's "
+     "Volume of hit sounds and menu sounds. Beatmaps' own samples are used first, then the skin's, then 3su's "
      "built-in sounds.",
      Kind::Slider},
     {"Audio", "Audio offset",
@@ -170,10 +179,24 @@ constexpr float kSliderX = 170.0f, kSliderW = 100.0f;
 
 } // namespace
 
-void SettingsScreen::enter(AppContext&) {
+void SettingsScreen::enter(AppContext& ctx) {
     cursor_ = 0;
     dragging_ = -1;
     scroll_ = 0.0f;
+    skins_ = core::skinChoices(platform::listSkinFolders());
+    skinIndex_ = 0;
+    core::SkinChoice current = core::parseSkinChoice(ctx.settings.skin);
+    for (size_t i = 0; i < skins_.size(); ++i)
+        if (skins_[i] == current) skinIndex_ = static_cast<int>(i);
+}
+
+void SettingsScreen::stepSkin(AppContext& ctx, int dir) {
+    if (skins_.empty()) return;
+    int n = static_cast<int>(skins_.size());
+    skinIndex_ = ((skinIndex_ + dir) % n + n) % n;
+    ctx.settings.skin = core::skinChoiceValue(skins_[static_cast<size_t>(skinIndex_)]);
+    applySkinSetting(ctx.settings.skin);
+    platform::Sfx::get().play("normal-hitnormal"); // the new skin's hit sound
 }
 
 ScreenId SettingsScreen::update(AppContext& ctx, const FrameInput& in) {
@@ -188,6 +211,10 @@ ScreenId SettingsScreen::update(AppContext& ctx, const FrameInput& in) {
     if (item.kind == Kind::Slider) {
         if (in.repeat & (kMenuLeft | KEY_L)) stepSlider(s, cursor_, -1);
         if (in.repeat & (kMenuRight | KEY_R)) stepSlider(s, cursor_, +1);
+    }
+    if (item.kind == Kind::Choice) {
+        if (in.down & (kMenuLeft | KEY_L)) stepSkin(ctx, -1);
+        if (in.down & (kMenuRight | KEY_R | KEY_A)) stepSkin(ctx, +1);
     }
     bool leave = (in.down & (KEY_B | KEY_START)) != 0;
     if (in.down & KEY_A) {
@@ -214,6 +241,7 @@ ScreenId SettingsScreen::update(AppContext& ctx, const FrameInput& in) {
                 sfx.play("menu-select");
             }
             if (kItems[i].kind == Kind::Action) leave = true;
+            if (kItems[i].kind == Kind::Choice) stepSkin(ctx, in.touch.x < 160 ? -1 : +1);
             if (kItems[i].kind == Kind::Slider && in.touch.x >= kSliderX - 8) dragging_ = i;
         }
     }
@@ -268,6 +296,39 @@ void SettingsScreen::draw(AppContext& ctx) {
         }
         if (!line.empty()) text(line, 16, y, 0.5f, theme::textDim);
     }
+    if (cursor_ == kSkin) {
+        // A preview of the skin: a circle with its approach circle, a short
+        // slider and the cursor.
+        double t = static_cast<double>(svcGetSystemTick()) / (SYSCLOCK_ARM11 / 1000.0);
+        double phase = std::fmod(t, 1200.0);
+        float r = 26.0f;
+        Rgba c0 = Rgba(1, 1, 1, 1), c1 = c0;
+        const auto& combo = skin().comboColours();
+        if (combo.size() >= 2) {
+            c0 = Rgba(combo[0].r / 255.0f, combo[0].g / 255.0f, combo[0].b / 255.0f, 1);
+            c1 = Rgba(combo[1].r / 255.0f, combo[1].g / 255.0f, combo[1].b / 255.0f, 1);
+        }
+        core::Vec2 a{110, 185}, b{230, 185}, e{320, 185};
+        if (phase < 800.0) {
+            look::hitCircle(a, r, c0, 1.0f, 1, false);
+            look::approach(a, r, 1.0f + 2.0f * static_cast<float>(1.0 - phase / 800.0), c0, 1.0f);
+        } else {
+            look::hitCircleHit(a, r, c0, phase - 800.0);
+        }
+        look::BodyStyle st = look::sliderBody(r, c1, 1.0f, theme::background);
+        for (int pass = 0; pass < st.passes; ++pass)
+            for (int i = 0; i <= 12; ++i) {
+                float x = b.x + (e.x - b.x) * static_cast<float>(i) / 12.0f;
+                circle(x, b.y, st.radius[pass], st.colour[pass]);
+            }
+        look::reverseArrow(e, core::Vec2{-1, 0}, r, c1, 1.0f, t);
+        float k = static_cast<float>(phase / 1200.0);
+        core::Vec2 ball{b.x + (e.x - b.x) * k, b.y};
+        look::sliderBall(ball, r, c1, 0.0f, phase, 0.3);
+        look::followCircle(ball, r * 0.5f, c1);
+        look::hitCircle(b, r, c1, 1.0f, 2, true);
+        look::cursor(core::Vec2{ball.x + 6, ball.y + 10}, 0.55f);
+    }
     if (cursor_ == kPlayfieldScale) {
         // Playfield outline at the chosen size, scaled to the top screen.
         float k = s.playfieldScalePercent / 100.0f;
@@ -306,6 +367,15 @@ void SettingsScreen::draw(AppContext& ctx) {
             bool on = toggleValue(s, i);
             roundRect(270, y + 3, 36, 14, 7, on ? theme::accent : theme::background);
             circle(on ? 299 : 277, y + 10, 5, theme::text);
+            break;
+        }
+        case Kind::Choice: {
+            std::string label = skins_.empty() ? std::string("Argon")
+                                               : core::skinChoiceLabel(skins_[static_cast<size_t>(skinIndex_)]);
+            label = ellipsize(label, 0.42f, 120.0f);
+            text("<", 166, y + 3, 0.42f, theme::textDim);
+            text(label, 237, y + 3, 0.42f, theme::text, Align::Center);
+            text(">", 308, y + 3, 0.42f, theme::textDim, Align::Right);
             break;
         }
         case Kind::Action: break;

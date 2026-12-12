@@ -21,8 +21,8 @@ repository, <https://github.com/ppy/osu-resources>, at commit
   osu! endorse it.
 
 The build packs this folder, this notice and the licence included, into the
-`.3dsx` as its RomFS. Sounds and textures the player puts in
-`sdmc:/3ds/3su/skin/` take precedence over these. Sounds that are not here
+`.3dsx` as its RomFS. A skin the player imports, and for the Classic skin
+files in `sdmc:/3ds/3su/skin/`, take precedence over these. Sounds that are not here
 fall back to 3su's own synthesized sounds.
 
 ## Files
@@ -31,6 +31,10 @@ fall back to 3su's own synthesized sounds.
 | --- | --- |
 | `Samples/Gameplay/{normal,soft,drum}-{hitnormal,hitwhistle,hitfinish,hitclap,slidertick}.wav` | Default hit sounds |
 | `Samples/Gameplay/spinnerbonus.wav`, `combobreak.mp3`, `failsound.wav` | Spinner bonus, combo break, fail |
+| `Samples/Gameplay/Argon/{normal,soft,drum}-{hitnormal,hitwhistle,hitfinish,hitclap,slidertick}.wav`, `combobreak.wav`, `spinnerbonus.wav` | Argon skin hit sounds |
+| `Samples/Gameplay/ArgonPro/{normal,soft,drum}-{hitnormal,hitwhistle,hitfinish,hitclap,slidertick}.wav` | Argon Pro skin hit sounds |
+| `Skins/Legacy/{normal,soft,drum}-{hitnormal,hitwhistle,hitfinish,hitclap,slidertick}.wav`, `spinnerbonus.wav`, `failsound.mp3` | Classic skin hit sounds |
+| `Textures/Gameplay/osu/approachcircle.png`, `disc.png`, `repeat-edge-piece.png` | Approach circle (Argon, Triangles), Triangles circle, Argon repeat arrow |
 | `Samples/UI/default-hover.wav`, `default-select.wav`, `screen-back.wav` | Menu hover, select, back |
 | `Samples/SongSelect/confirm-selection.wav` | Starting a song |
 | `Samples/Results/rank-impact-pass.wav`, `rank-impact-fail.wav` | Rank appearing on the results screen |

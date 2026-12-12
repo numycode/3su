@@ -617,6 +617,7 @@ bool parseBeatmap(const std::string& text, Beatmap& m, std::string* error, const
 
     postProcessBeatmap(m);
     computeBpm(m);
+    m.customComboColors = !m.comboColors.empty();
     if (m.comboColors.empty()) m.comboColors = defaultComboColors();
     return true;
 }

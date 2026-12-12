@@ -17,10 +17,12 @@ extern const char* const kSongsDir;
 extern const char* const kSettingsPath;
 extern const char* const kImportedDir; // archives go here after a successful import
 extern const char* const kCachePath;   // song metadata cache
+extern const char* const kSkinsDir;   // one folder per imported skin; .osk archives go here
 
 bool readTextFile(const std::string& path, std::string& out);
 bool writeTextFile(const std::string& path, const std::string& data);
 void ensureDirectories();
+bool pathExists(const std::string& path);
 
 struct SongEntry {
     std::string folder;    // full path of the song folder
@@ -60,17 +62,29 @@ struct ImportResult {
     int imported = 0;
     int failed = 0;
     std::string lastError; // "name: reason" of the last failure
+    bool stopped = false;  // progress() asked to stop
 };
 
 // Extract every .osz in the songs folder into its own folder (through a
 // ".part" folder that is renamed when complete), then move the archive to
-// kImportedDir. Nothing is deleted. `progress` returns false to stop.
+// kImportedDir. Skins (.osk, in the skins or the songs folder) go to their
+// own folder under kSkinsDir. Nothing is deleted. `progress` returns false
+// to stop.
 // keepVideos: keep MP4/MOV background videos (for New 3DS video playback).
 ImportResult importArchives(const std::function<bool(const ImportProgress&)>& progress, bool keepVideos = false);
-bool hasArchivesToImport(); // any .osz waiting in the songs folder
-// Same, with explicit folders (used by the host tests).
+bool hasArchivesToImport(); // any .osz or .osk waiting
+// Same, with explicit folders (used by the host tests). An empty skinsDir
+// skips skins.
 ImportResult importArchivesIn(const std::string& songsDir, const std::string& importedDir,
-                              const std::function<bool(const ImportProgress&)>& progress, bool keepVideos = false);
+                              const std::function<bool(const ImportProgress&)>& progress, bool keepVideos = false,
+                              const std::string& skinsDir = std::string());
+
+// Imported skin folders (names under kSkinsDir), sorted.
+std::vector<std::string> listSkinFolders();
+std::vector<std::string> listSkinFoldersIn(const std::string& skinsDir);
+// The folder holding the skin's files: skinsDir/folder, or its only
+// subfolder when the archive wrapped everything in one.
+std::string skinFolderPath(const std::string& skinsDir, const std::string& folder);
 
 struct Settings {
     int audioOffsetMs = 0; // positive: notes are judged later
@@ -89,6 +103,8 @@ struct Settings {
     int backgroundBlurPercent = 0;  // 0..100
     bool showStoryboard = true;
     bool showVideo = true;          // New 3DS only; others keep the still background
+    // Skin (core::parseSkinChoice): argon, argon-pro, triangles, classic or user:<folder>.
+    std::string skin = "argon";
     // Input.
     bool buttonsClick = true;          // face buttons/D-pad/L/R click while the stylus touches
     bool padCursor = false;            // aim with the circle pad, click with buttons (no stylus needed)

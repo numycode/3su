@@ -148,6 +148,7 @@ struct Beatmap {
     std::vector<TimingPoint> timingPoints;
     std::vector<HitObject> objects;
     std::vector<Color> comboColors;
+    bool customComboColors = false; // the map set its own (else comboColors holds the default)
 
     // Counts, filled by the parser even in metadata-only mode when possible.
     int circleCount = 0, sliderCount = 0, spinnerCount = 0;

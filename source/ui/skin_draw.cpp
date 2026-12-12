@@ -1,0 +1,429 @@
+#include "skin_draw.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+#include "easing.hpp"
+#include "skin.hpp"
+
+namespace ui::look {
+namespace {
+
+using core::SkinKind;
+using core::Vec2;
+
+constexpr float kPi = 3.14159265358979f;
+// osu.Framework Easing numbers.
+constexpr int kOutQuad = 4, kOutQuint = 13, kOutElasticHalf = 26;
+
+float ease(int easing, double t) { return static_cast<float>(core::applyEasing(easing, std::clamp(t, 0.0, 1.0))); }
+float clampf(double v) { return static_cast<float>(std::clamp(v, 0.0, 1.0)); }
+
+// osu.Framework Color4Extensions.Darken: divides by 1 + amount.
+Rgba darken(Rgba c, float amount) {
+    float s = 1.0f / (1.0f + std::max(0.0f, amount));
+    return Rgba(c.r * s, c.g * s, c.b * s, c.a);
+}
+
+// LegacySliderBody.lighten.
+Rgba lighten(Rgba c, float amount) {
+    amount *= 0.5f;
+    return Rgba(std::min(1.0f, c.r * (1 + 0.5f * amount) + amount), std::min(1.0f, c.g * (1 + 0.5f * amount) + amount),
+                std::min(1.0f, c.b * (1 + 0.5f * amount) + amount), c.a);
+}
+
+Rgba fromColor(const core::Color& c) { return Rgba(c.r / 255.0f, c.g / 255.0f, c.b / 255.0f, 1.0f); }
+
+bool isArgon(SkinKind k) { return k == SkinKind::Argon || k == SkinKind::ArgonPro; }
+
+// Argon sizes, in object units where 128 is the circle's diameter
+// (ArgonMainCirclePiece).
+constexpr float kBorder = 128.0f * 2.0f / 58.0f;          // BORDER_THICKNESS
+constexpr float kGradient = kBorder * 2.5f;                // GRADIENT_THICKNESS
+constexpr float kOuterGradient = 128.0f - kBorder * 4.0f;  // OUTER_GRADIENT_SIZE
+constexpr float kInnerGradient = kOuterGradient - kGradient * 2.0f;
+constexpr float kInnerFill = kInnerGradient - kGradient * 2.0f;
+
+void numberText(int number, Vec2 s, float size, Rgba c) {
+    if (number <= 0 || c.a <= 0.0f) return;
+    char buf[12];
+    std::snprintf(buf, sizeof(buf), "%d", number);
+    // The system font's digits are about 30 px tall at scale 1.
+    textCentered(buf, s.x, s.y, size / 30.0f, c);
+}
+
+// --- Argon -----------------------------------------------------------------
+
+void argonCircle(Vec2 s, float r, Rgba combo, float alpha, int number, bool sliderHead) {
+    const float u = r / 64.0f; // screen px per object unit
+    if (!sliderHead) circle(s.x, s.y, 63.5f * u, darken(combo, 4).fade(alpha));
+    circleGradientV(s.x, s.y, kOuterGradient / 2 * u, combo.fade(alpha), darken(combo, 0.1f).fade(alpha));
+    circleGradientV(s.x, s.y, kInnerGradient / 2 * u, darken(combo, 0.5f).fade(alpha),
+                    darken(combo, 0.6f).fade(alpha));
+    circle(s.x, s.y, kInnerFill / 2 * u, darken(combo, 4).fade(alpha));
+    numberText(number, Vec2{s.x, s.y - 2.0f * u}, 40.0f * u, Rgba(1, 1, 1, alpha));
+    ring(s.x, s.y, 64.0f * u, kBorder * u, Rgba(1, 1, 1, alpha), 40);
+}
+
+// ArgonMainCirclePiece's Hit state (hit lighting on, as lazer's default).
+bool argonHit(Vec2 s, float r, Rgba combo, double ms) {
+    constexpr double kFadeOut = 800, kFlashIn = 150, kResize = 400;
+    constexpr float kShrink = 0.8f;
+    if (ms >= kFadeOut) return false;
+    const float u = r / 64.0f;
+    const float all = 1.0f - ease(kOutQuad, ms / kFadeOut);
+    const float fillsOut = 1.0f - ease(kOutQuint, ms / kFlashIn);
+
+    // Flash: an additive glow in the combo colour, fading in.
+    float flash = ease(kOutQuint, ms / kFlashIn) * all;
+    if (flash > 0.01f) glow(s.x, s.y, 32.0f * u, (32.0f + 64.0f * 1.2f) * u, combo.withAlpha(flash));
+
+    // Outer gradient: shrinks (with a slight delay), turns white, fades.
+    double og = ms - kFlashIn / 12;
+    float ogSize = kOuterGradient * (og > 0 ? 1.0f + (kShrink - 1.0f) * ease(kOutElasticHalf, og / kResize) : 1.0f);
+    float toWhite = clampf(og / 80.0);
+    float ogAlpha = og < 80 ? 1.0f : 1.0f - clampf((og - 80) / kFlashIn);
+    if (ogAlpha * all > 0.0f)
+        circleGradientV(s.x, s.y, ogSize / 2 * u, mix(combo, Rgba(1, 1, 1, 1), toWhite).fade(ogAlpha * all),
+                        mix(darken(combo, 0.1f), Rgba(1, 1, 1, 1), toWhite).fade(ogAlpha * all));
+    if (fillsOut > 0.0f) {
+        circleGradientV(s.x, s.y, kInnerGradient / 2 * u, darken(combo, 0.5f).fade(fillsOut * all),
+                        darken(combo, 0.6f).fade(fillsOut * all));
+        circle(s.x, s.y, kInnerFill / 2 * u, darken(combo, 4).fade(fillsOut * all));
+    }
+    // Border: shrinks, and goes from white to the combo colour fading downwards.
+    float borderSize = 128.0f + (128.0f * kShrink + kBorder - 128.0f) * ease(kOutElasticHalf, ms / kResize);
+    float k = clampf(ms / kFadeOut);
+    Rgba top = mix(Rgba(1, 1, 1, 1), combo.withAlpha(0.5f), k), bottom = mix(Rgba(1, 1, 1, 1), combo.withAlpha(0.0f), k);
+    ringGradientV(s.x, s.y, borderSize / 2 * u, kBorder * u, top.fade(all), bottom.fade(all), 40);
+    return true;
+}
+
+void argonBall(Vec2 b, float r, Rgba combo, float angle) {
+    const float u = r / 64.0f;
+    const float rad = kOuterGradient / 2 * u;
+    circleGradientV(b.x, b.y, rad, combo, darken(combo, 0.5f));
+    ring(b.x, b.y, rad, kGradient * u, Rgba(1, 1, 1, 1), 32);
+    // The chevron (FontAwesome AngleRight) turns with the direction of travel.
+    Vec2 d{std::cos(angle), std::sin(angle)}, n{-d.y, d.x};
+    float size = 18.0f * u;
+    Vec2 tip = b + d * (size * 0.45f);
+    Vec2 a = b - d * (size * 0.25f) + n * (size * 0.55f);
+    Vec2 c = b - d * (size * 0.25f) - n * (size * 0.55f);
+    line(a.x, a.y, tip.x, tip.y, std::max(1.5f, 5.0f * u), Rgba(1, 1, 1, 1));
+    line(c.x, c.y, tip.x, tip.y, std::max(1.5f, 5.0f * u), Rgba(1, 1, 1, 1));
+}
+
+void argonFollow(Vec2 b, float r, Rgba combo) {
+    // 128 units scaled by FOLLOW_AREA (2.4), additive; 4 unit border.
+    const float u = r / 64.0f * 2.4f;
+    setAdditive(true);
+    circleGradientV(b.x, b.y, 64.0f * u, combo.withAlpha(0.3f), darken(combo, 0.5f).withAlpha(0.3f));
+    ringGradientV(b.x, b.y, 64.0f * u, 4.0f * u, combo, darken(combo, 0.5f), 48);
+    setAdditive(false);
+}
+
+void argonReverse(Vec2 at, Vec2 dir, float r, Rgba combo, float alpha, double time) {
+    const float u = r / 64.0f;
+    float angle = std::atan2(dir.y, dir.x);
+    const Skin& sk = skin();
+    // The edge piece hugs the circle on the side the slider continues from.
+    if (sk.has(LazerTex::RepeatEdge))
+        sk.draw(LazerTex::RepeatEdge, at.x, at.y, kOuterGradient * u, Rgba(1, 1, 1, alpha), angle);
+    // Pulse: a short scale-up on each beat-ish 300 ms loop.
+    float pulse = 1.0f + 0.15f * (1.0f - ease(kOutQuint, std::fmod(time, 300.0) / 300.0));
+    Vec2 n{-dir.y, dir.x};
+    float w = 20.0f * u * pulse, h = 10.0f * u * pulse;
+    // White pill (40x20).
+    circle(at.x - dir.x * (w - h), at.y - dir.y * (w - h), h, Rgba(1, 1, 1, alpha));
+    circle(at.x + dir.x * (w - h), at.y + dir.y * (w - h), h, Rgba(1, 1, 1, alpha));
+    line(at.x - dir.x * (w - h), at.y - dir.y * (w - h), at.x + dir.x * (w - h), at.y + dir.y * (w - h), 2 * h,
+         Rgba(1, 1, 1, alpha));
+    // Double chevron in the darkened combo colour.
+    Rgba ic = darken(combo, 4).withAlpha(alpha);
+    float s = 6.0f * u * pulse, th = std::max(1.0f, 2.5f * u);
+    for (float off : {-3.0f * u, 3.0f * u}) {
+        Vec2 c = at + dir * off;
+        Vec2 tip = c + dir * (s * 0.5f);
+        Vec2 a = c - dir * (s * 0.5f) + n * s, b = c - dir * (s * 0.5f) - n * s;
+        line(a.x, a.y, tip.x, tip.y, th, ic);
+        line(b.x, b.y, tip.x, tip.y, th, ic);
+    }
+}
+
+void argonCursor(Vec2 c, float scale) {
+    // ArgonCursor: 6 unit ring with a pink gradient, a dark translucent fill,
+    // a thin white inner ring and a small white centre.
+    const float u = scale * 0.6f; // the cursor is about 36 units across at 0.6
+    const float rad = 18.0f * u;
+    const Rgba pink = Rgba::hex(0xFC618F), dark = Rgba::hex(0xBB1A41);
+    circle(c.x, c.y, rad, darken(pink, 0.6f).withAlpha(0.4f));
+    ringGradientV(c.x, c.y, rad, 6.0f * u, pink, dark, 24);
+    ring(c.x, c.y, rad - 6.0f * u, std::max(1.0f, 2.0f * u), Rgba(1, 1, 1, 0.8f), 24);
+    circle(c.x, c.y, std::max(1.2f, rad * 0.2f), Rgba(1, 1, 1, 1));
+}
+
+// --- Triangles (lazer's Default pieces) --------------------------------------
+
+void trianglesCircle(Vec2 s, float r, Rgba combo, float alpha, int number) {
+    const Skin& sk = skin();
+    if (sk.has(LazerTex::Disc)) sk.draw(LazerTex::Disc, s.x, s.y, 2.0f * r, combo.fade(alpha));
+    else circle(s.x, s.y, r, combo.fade(alpha));
+    // RingPiece: 9 unit white border.
+    ring(s.x, s.y, r, 9.0f * r / 64.0f, Rgba(1, 1, 1, alpha), 40);
+    numberText(number, s, 32.0f * r / 64.0f, Rgba(1, 1, 1, alpha));
+}
+
+// MainCirclePiece Hit: a quick white flash, then the explode piece grows to
+// 1.5x and fades over 800 ms.
+bool trianglesHit(Vec2 s, float r, Rgba combo, double ms) {
+    constexpr double kFlashIn = 40, kFlashOut = 100;
+    if (ms >= kFlashIn + 800) return false;
+    float scale = 1.0f + 0.5f * ease(kOutQuad, ms / 400.0);
+    float all = ms < kFlashIn ? 1.0f : 1.0f - clampf((ms - kFlashIn) / 800.0);
+    float rr = r * scale;
+    if (ms < kFlashIn) trianglesCircle(s, rr, combo, 1.0f, 0);
+    setAdditive(true);
+    circle(s.x, s.y, rr, combo.withAlpha(0.2f * all)); // explode (triangles at 0.2)
+    float flash = ms < kFlashIn ? 0.8f * clampf(ms / kFlashIn) : 0.8f * (1.0f - clampf((ms - kFlashIn) / kFlashOut));
+    if (flash > 0.0f) circle(s.x, s.y, rr, Rgba(1, 1, 1, flash * all));
+    setAdditive(false);
+    return true;
+}
+
+void trianglesBall(Vec2 b, float r, Rgba combo) {
+    circle(b.x, b.y, r, combo);
+    ring(b.x, b.y, r, 10.0f * r / 64.0f, Rgba(1, 1, 1, 1), 32);
+}
+
+void trianglesFollow(Vec2 b, float r) {
+    // DefaultFollowCircle: orange 5 unit border, additive, fill at 0.2.
+    const float u = r / 64.0f * 2.4f;
+    const Rgba orange(1.0f, 165 / 255.0f, 0.0f, 1.0f);
+    setAdditive(true);
+    circle(b.x, b.y, 64.0f * u, orange.withAlpha(0.2f));
+    ring(b.x, b.y, 64.0f * u, 5.0f * u, orange, 48);
+    setAdditive(false);
+}
+
+void trianglesReverse(Vec2 at, Vec2 dir, float r, float alpha, double time) {
+    // DefaultReverseArrow: a ChevronRight icon at 0.35 of the circle, additive,
+    // pulsing up to 1.3x.
+    float pulse = 1.0f + 0.3f * (1.0f - ease(kOutQuint, std::fmod(time, 300.0) / 300.0));
+    float s = 128.0f * 0.35f * 0.5f * r / 64.0f * pulse;
+    Vec2 n{-dir.y, dir.x};
+    Vec2 tip = at + dir * (s * 0.45f);
+    Vec2 a = at - dir * (s * 0.35f) + n * (s * 0.8f), b = at - dir * (s * 0.35f) - n * (s * 0.8f);
+    float th = std::max(1.5f, s * 0.35f);
+    setAdditive(true);
+    line(a.x, a.y, tip.x, tip.y, th, Rgba(1, 1, 1, alpha));
+    line(b.x, b.y, tip.x, tip.y, th, Rgba(1, 1, 1, alpha));
+    setAdditive(false);
+}
+
+void trianglesCursor(Vec2 c, float scale) {
+    const float rad = 20.0f * scale * 0.6f;
+    circle(c.x, c.y, rad, Rgba::hex(0xff66aa, 0.5f));
+    ring(c.x, c.y, rad, std::max(1.5f, rad * 0.25f), Rgba(1, 1, 1, 1), 24);
+}
+
+// --- Legacy sprite skins -------------------------------------------------------
+
+float skinUnit(float r) { return r / 64.0f; }
+
+void legacyCircle(Vec2 s, float r, Rgba combo, float alpha, int number, bool sliderHead) {
+    (void)sliderHead;
+    const Skin& sk = skin();
+    if (!(sk.has(Sprite::HitCircle) && sk.has(Sprite::HitCircleOverlay))) {
+        trianglesCircle(s, r, combo, alpha, number);
+        return;
+    }
+    float u = skinUnit(r);
+    sk.draw(Sprite::HitCircle, s.x, s.y, u, combo.fade(alpha));
+    auto drawNumber = [&] {
+        if (number > 0 && !sk.drawNumber(number, s.x, s.y, u * 0.8f, Rgba(1, 1, 1, alpha)))
+            numberText(number, s, 32.0f * u, Rgba(1, 1, 1, alpha));
+    };
+    if (!sk.ini().hitCircleOverlayAboveNumber) drawNumber();
+    sk.draw(Sprite::HitCircleOverlay, s.x, s.y, u, Rgba(1, 1, 1, alpha));
+    if (sk.ini().hitCircleOverlayAboveNumber) drawNumber();
+}
+
+// LegacyMainCirclePiece Hit: grows to 1.4x and fades over 240 ms.
+bool legacyHit(Vec2 s, float r, Rgba combo, double ms) {
+    constexpr double kDuration = 240;
+    if (ms >= kDuration) return false;
+    float k = ease(1, ms / kDuration); // Easing.Out
+    legacyCircle(s, r * (1.0f + 0.4f * k), combo, 1.0f - k, 0, false);
+    return true;
+}
+
+// LegacySliderBall: a dark base, the sliderb frames tinted (when the skin
+// allows it, else the skin's ball colour), turned to the direction of
+// travel and animated faster on faster sliders, and the shine on top.
+void legacyBall(Vec2 b, float r, Rgba combo, float angle, double elapsed, double velocity) {
+    const Skin& sk = skin();
+    if (!sk.has(Sprite::SliderBall)) {
+        trianglesBall(b, r, combo);
+        return;
+    }
+    const float u = skinUnit(r);
+    constexpr double kSixtyFrame = 1000.0 / 60.0;
+    double delay = std::max(kSixtyFrame, velocity > 0.0 ? 0.15 / velocity * kSixtyFrame : kSixtyFrame);
+    int frames = std::max(1, sk.sliderBallFrames());
+    int frame = static_cast<int>(std::max(0.0, elapsed) / delay) % frames;
+    const core::SkinIni& ini = sk.ini();
+    Rgba tint = ini.allowSliderBallTint ? combo.withAlpha(1)
+                : ini.sliderBall.set     ? fromColor(ini.sliderBall.c)
+                                         : Rgba(1, 1, 1, 1);
+    sk.draw(Sprite::SliderBallNd, b.x, b.y, u, Rgba(5 / 255.0f, 5 / 255.0f, 5 / 255.0f, 1));
+    sk.draw(static_cast<Sprite>(static_cast<int>(Sprite::SliderBall) + frame), b.x, b.y, u, tint, angle);
+    if (sk.has(Sprite::SliderBallSpec)) {
+        setAdditive(true);
+        sk.draw(Sprite::SliderBallSpec, b.x, b.y, u, Rgba(1, 1, 1, 1));
+        setAdditive(false);
+    }
+}
+
+} // namespace
+
+void hitCircle(Vec2 s, float r, Rgba combo, float alpha, int number, bool sliderHead) {
+    if (alpha <= 0.0f) return;
+    SkinKind k = skin().kind();
+    if (isArgon(k)) argonCircle(s, r, combo, alpha, number, sliderHead);
+    else if (k == SkinKind::Triangles) trianglesCircle(s, r, combo, alpha, number);
+    else legacyCircle(s, r, combo, alpha, number, sliderHead);
+}
+
+bool hitCircleHit(Vec2 s, float r, Rgba combo, double ms) {
+    if (ms < 0.0) return true;
+    SkinKind k = skin().kind();
+    if (isArgon(k)) return argonHit(s, r, combo, ms);
+    if (k == SkinKind::Triangles) return trianglesHit(s, r, combo, ms);
+    return legacyHit(s, r, combo, ms);
+}
+
+bool hitCircleMiss(Vec2 s, float r, Rgba combo, double ms, int number) {
+    // Lazer fades a missed circle out over 100-150 ms (with a small drop on
+    // legacy skins); the same for every skin here.
+    constexpr double kDuration = 150;
+    if (ms >= kDuration) return false;
+    float k = clampf(ms / kDuration);
+    hitCircle(Vec2{s.x, s.y + 4.0f * k}, r, mix(combo, theme::miss, 0.4f), 1.0f - k, number, false);
+    return true;
+}
+
+void approach(Vec2 s, float r, float scale, Rgba combo, float alpha) {
+    if (alpha <= 0.0f) return;
+    const Skin& sk = skin();
+    if (sk.legacy() && sk.has(Sprite::ApproachCircle)) {
+        sk.draw(Sprite::ApproachCircle, s.x, s.y, skinUnit(r) * scale, combo.withAlpha(alpha));
+        return;
+    }
+    // DefaultApproachCircle (Argon uses it too): the texture's ring sits at
+    // 118/128 of its size, so it is scaled up by 128/118.
+    if (sk.has(LazerTex::ApproachCircle)) {
+        sk.draw(LazerTex::ApproachCircle, s.x, s.y, 2.0f * r * scale * (128.0f / 118.0f), combo.withAlpha(alpha));
+        return;
+    }
+    ring(s.x, s.y, r * scale, 2.0f, combo.withAlpha(alpha), 40);
+}
+
+BodyStyle sliderBody(float r, Rgba combo, float alpha, Rgba under) {
+    BodyStyle st;
+    auto over = [&](Rgba c, float a) { return mix(under, c.withAlpha(1), std::clamp(a * alpha, 0.0f, 1.0f)); };
+    const core::SkinKind k = skin().kind();
+    if (isArgon(k)) {
+        // ArgonSliderBody: path radius OUTER_GRADIENT_SIZE / 2, a border of
+        // GRADIENT_THICKNESS in the combo colour, the body darkened.
+        float body = k == SkinKind::ArgonPro ? 0.92f : 0.98f;
+        float outer = kOuterGradient / 2 * r / 64.0f;
+        st.passes = 2;
+        st.radius[0] = outer;
+        st.colour[0] = over(combo, 1.0f);
+        st.radius[1] = outer - kGradient * r / 64.0f;
+        st.colour[1] = over(darken(combo, 4), body);
+    } else if (k == SkinKind::Triangles) {
+        // DefaultDrawableSliderPath: white border (0.128 of the radius), the
+        // combo colour from 0.8 opacity at the edge to 0.3 in the middle.
+        st.passes = 3;
+        st.radius[0] = r;
+        st.colour[0] = over(Rgba(1, 1, 1, 1), 1.0f);
+        st.radius[1] = r * (1.0f - 0.128f);
+        st.colour[1] = over(combo, 0.8f);
+        st.radius[2] = r * 0.45f;
+        st.colour[2] = over(combo, 0.45f);
+    } else {
+        // LegacyDrawableSliderPath: border (0.1875), then Darken(0.1) at the
+        // edge to lighten(0.5) in the middle, at 0.7 opacity.
+        const core::SkinIni& ini = skin().ini();
+        Rgba border = ini.sliderBorder.set ? fromColor(ini.sliderBorder.c) : Rgba(1, 1, 1, 1);
+        Rgba track = ini.sliderTrack.set ? fromColor(ini.sliderTrack.c) : combo;
+        const float edge = r * (59.0f / 64.0f); // inside the shadow
+        st.passes = 3;
+        st.radius[0] = edge;
+        st.colour[0] = over(border, 1.0f);
+        st.radius[1] = r * (1.0f - 0.1875f);
+        st.colour[1] = over(darken(track, 0.1f), 0.7f);
+        st.radius[2] = r * 0.45f;
+        st.colour[2] = over(lighten(track, 0.5f), 0.7f);
+    }
+    return st;
+}
+
+void sliderBall(Vec2 ball, float r, Rgba combo, float angle, double elapsed, double velocity) {
+    SkinKind k = skin().kind();
+    if (isArgon(k)) argonBall(ball, r, combo, angle);
+    else if (k == SkinKind::Triangles) trianglesBall(ball, r, combo);
+    else legacyBall(ball, r, combo, angle, elapsed, velocity);
+}
+
+void followCircle(Vec2 ball, float r, Rgba combo) {
+    const Skin& sk = skin();
+    SkinKind k = sk.kind();
+    if (isArgon(k)) argonFollow(ball, r, combo);
+    else if (k == SkinKind::Triangles) trianglesFollow(ball, r);
+    else if (sk.has(Sprite::FollowCircle)) sk.draw(Sprite::FollowCircle, ball.x, ball.y, skinUnit(r), Rgba(1, 1, 1, 1));
+    else ring(ball.x, ball.y, r * 2.0f, 2.5f, combo.withAlpha(0.8f), 40);
+}
+
+void sliderTick(Vec2 p, float r, Rgba combo, float alpha) {
+    const Skin& sk = skin();
+    SkinKind k = sk.kind();
+    const float u = r / 64.0f;
+    if (isArgon(k)) {
+        // ArgonSliderScorePoint: a 12 unit ring, 3 unit border, combo colour.
+        ring(p.x, p.y, 6.0f * u, std::max(1.0f, 3.0f * u), combo.withAlpha(alpha), 16);
+    } else if (k == SkinKind::Triangles) {
+        // DefaultSliderScorePoint: a 16 unit white circle with a 2 unit border, mostly see-through.
+        circle(p.x, p.y, 8.0f * u, Rgba(1, 1, 1, 0.3f * alpha));
+        ring(p.x, p.y, 8.0f * u, std::max(1.0f, 2.0f * u), Rgba(1, 1, 1, alpha), 16);
+    } else if (sk.has(Sprite::SliderTick)) {
+        sk.draw(Sprite::SliderTick, p.x, p.y, skinUnit(r), Rgba(1, 1, 1, alpha));
+    } else {
+        circle(p.x, p.y, r * 0.14f, Rgba(1, 1, 1, alpha));
+    }
+}
+
+void reverseArrow(Vec2 at, Vec2 dir, float r, Rgba combo, float alpha, double time) {
+    if (alpha <= 0.0f) return;
+    const Skin& sk = skin();
+    SkinKind k = sk.kind();
+    if (isArgon(k)) argonReverse(at, dir, r, combo, alpha, time);
+    else if (k == SkinKind::Triangles) trianglesReverse(at, dir, r, alpha, time);
+    else if (sk.has(Sprite::ReverseArrow))
+        sk.draw(Sprite::ReverseArrow, at.x, at.y, skinUnit(r), Rgba(1, 1, 1, alpha), std::atan2(dir.y, dir.x));
+    else trianglesReverse(at, dir, r, alpha, time);
+}
+
+void cursor(Vec2 c, float scale) {
+    const Skin& sk = skin();
+    SkinKind k = sk.kind();
+    if (isArgon(k)) argonCursor(c, scale);
+    else if (k == SkinKind::Triangles) trianglesCursor(c, scale);
+    else if (sk.has(Sprite::Cursor)) sk.draw(Sprite::Cursor, c.x, c.y, scale * 0.6f, Rgba(1, 1, 1, 1));
+    else trianglesCursor(c, scale);
+}
+
+} // namespace ui::look

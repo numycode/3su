@@ -36,11 +36,14 @@ Early. Today it has:
   into results and song select.
 - Hit sounds and menu sounds. A beatmap's own samples are used first (custom sample
   sets, per-object and per-slider-edge banks, volumes and file names, as lazer reads
-  them), then any sounds you put in `sdmc:/3ds/3su/skin/`, then the bundled CC BY-NC
-  set (see Legal), then 3su's own synthesized sounds.
-- Skinned hit circles, approach circles, combo numbers, slider balls, follow circles,
-  ticks, reverse arrows and cursor from `sdmc:/3ds/3su/skin/` (`name@2x.png` or
-  `name.png`) or the bundled set, with procedural drawing as the fallback.
+  them), then the skin's sounds, then the bundled CC BY-NC set (see Legal), then 3su's
+  own synthesized sounds.
+- Skins, picked in Settings: Argon (the default, as in lazer), Argon Pro and Triangles,
+  rebuilt in code after lazer's, and Classic (the legacy sprite skin). Each has its own
+  hit circles and hit animation, approach circle, slider body, ball, follow circle, ticks,
+  repeat arrows, cursor, combo colours and hit sounds. Skins you import from `.osk`
+  files are listed there too; anything they lack falls back to Classic. Beatmap combo
+  colours win over the skin's.
 - Beatmap background images (JPEG or PNG) behind song select, gameplay and results,
   decoded on a worker thread and cross-faded. Background dim and blur are settings (dim
   is lighter in breaks).
@@ -79,7 +82,13 @@ emulator yet, so expect rough edges.
 
 Audio must be MP3 or Ogg Vorbis. Settings are stored in `sdmc:/3ds/3su/settings.ini`.
 
-To use other default hit sounds, put them in `sdmc:/3ds/3su/skin/` named like
+To import a skin, put its `.osk` file in `sdmc:/3ds/3su/skins/` (or the songs folder);
+it is unpacked at the next start and shows up in Settings → Skin. The archive is then
+moved to `sdmc:/3ds/3su/skins/imported/`. Its `skin.ini` combo colours, slider colours,
+`AllowSliderBallTint`, `HitCircleOverlayAboveNumber`, `HitCirclePrefix` and
+`HitCircleOverlap` are used.
+
+To change single files of the Classic skin, put them in `sdmc:/3ds/3su/skin/` named like
 `normal-hitnormal.wav`, `soft-hitwhistle.wav`, `drum-hitclap.ogg`, `normal-slidertick.wav`,
 `spinnerbonus.wav`, `combobreak.wav` or `menu-confirm.wav` (WAV, Ogg or MP3), and textures
 named like `hitcircle@2x.png`, `hitcircleoverlay@2x.png`, `approachcircle@2x.png`,
@@ -181,7 +190,8 @@ resources/    third-party assets with their own licenses; osu-resources/ is pack
 3. Full standard mode polish: slider render-to-texture for speed, kiai effects.
 4. Song select and loading: sorting and search.
 5. Calibration: tap-along offset wizard, touch alignment, per-map offset.
-6. Default skin.
+6. Skins: Argon's kiai flash and Triangles' moving triangles, follow circle animations,
+   spinners per skin.
 7. Local multiplayer over UDS: lobby, map MD5 check, synced start, live scoreboard, results.
 8. Online multiplayer through a small relay server, room codes.
 9. PC packer tool: `.osz` to a console-friendly pack (DSP-ADPCM audio, scaled images).

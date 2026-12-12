@@ -36,7 +36,7 @@ ui::FrameInput readFrameInput(bool& wasTouching) {
     return in;
 }
 
-// Import .osz archives from the songs folder, drawing progress. B stops
+// Import .osz (and .osk skin) archives, drawing progress. B stops
 // after the current file (the rest are picked up next launch).
 // Imports run on a worker thread just below the main thread's priority, so
 // extraction uses all the time the UI spends waiting for vblank and the
@@ -95,7 +95,8 @@ void importWithProgress(ui::AppContext& ctx) {
         ui::beginTop(ui::theme::background);
         ui::rectGradientV(0, 0, ui::kTopWidth, ui::kScreenHeight, ui::theme::backgroundTop, ui::theme::background);
         ui::text("3su", 10, 3, 0.62f, ui::theme::accent);
-        ui::textCentered("Importing beatmaps", 200, 76, 0.8f, ui::theme::text);
+        bool skinFile = p.name.size() > 4 && (p.name.compare(p.name.size() - 4, 4, ".osk") == 0 || p.name.compare(p.name.size() - 4, 4, ".OSK") == 0);
+        ui::textCentered(skinFile ? "Importing skins" : "Importing beatmaps", 200, 76, 0.8f, ui::theme::text);
         char buf[96];
         std::snprintf(buf, sizeof(buf), "archive %d of %d", p.archive, p.archives);
         ui::textCentered(buf, 200, 104, 0.5f, ui::theme::textDim);
@@ -152,8 +153,8 @@ int main(int, char**) {
     platform::ensureDirectories();
     ctx.settings.load();
     platform::Sfx::get().setVolume(ctx.settings.effectVolume);
-    ui::skin().load();
-    importWithProgress(ctx);
+    importWithProgress(ctx); // also imports .osk skins
+    ui::applySkinSetting(ctx.settings.skin);
     ctx.library = platform::scanSongs();
 
     static ui::SongSelectScreen songSelect;

@@ -23,6 +23,7 @@
 #include "storyboard.hpp"
 #include "easing.hpp"
 #include "mp4.hpp"
+#include "skin_config.hpp"
 
 #include <sys/stat.h>
 #include <cerrno>
@@ -650,6 +651,7 @@ void testSettings() {
     a.backgroundBlurPercent = 60;
     a.showStoryboard = false;
     a.showVideo = false;
+    a.skin = "user:My Skin";
     platform::Settings b;
     b.parse(a.serialize());
     CHECK(b.audioOffsetMs == -35);
@@ -661,8 +663,9 @@ void testSettings() {
     CHECK(!b.showHitErrorMeter && !b.showJudgementCounts && !b.showHealthWhenNoFail && !b.buttonsClick);
     CHECK(b.padCursor && !platform::Settings{}.padCursor);
     CHECK(b.backgroundDimPercent == 35 && b.backgroundBlurPercent == 60 && !b.showStoryboard && !b.showVideo);
+    CHECK(b.skin == "user:My Skin");
     platform::Settings defaults;
-    CHECK(defaults.backgroundDimPercent == 70 && defaults.backgroundBlurPercent == 0 && defaults.showStoryboard && defaults.showVideo);
+    CHECK(defaults.backgroundDimPercent == 70 && defaults.backgroundBlurPercent == 0 && defaults.showStoryboard && defaults.showVideo && defaults.skin == "argon");
     platform::Settings clamped;
     clamped.parse("background_dim=250\nbackground_blur=-4\n");
     CHECK(clamped.backgroundDimPercent == 100 && clamped.backgroundBlurPercent == 0);
@@ -710,6 +713,25 @@ void testImport() {
     CHECK(r.imported == 1 && r.failed == 0);
     CHECK(readFile(songs + "/123 Artist - Title (2)/sb/bg.txt") == "hello storyboard");
     CHECK(readFile(imported + "/123 Artist - Title (2).osz").size() > 0);
+    // Skins: .osk in the skins folder and in the songs folder.
+    std::string skins = std::string(dir) + "/skins";
+    mkdir(skins.c_str(), 0755);
+    CHECK(copy(g_dataDir + "/test_skin.osk", skins + "/Cool Skin.osk"));
+    CHECK(copy(g_dataDir + "/test_skin.osk", songs + "/Other.osk"));
+    int lastArchive = 0, total = 0;
+    r = platform::importArchivesIn(songs, imported, [&](const platform::ImportProgress& p) {
+        lastArchive = p.archive;
+        total = p.archives;
+        return true;
+    }, false, skins);
+    CHECK(r.imported == 2 && r.failed == 0);
+    CHECK(lastArchive == 2 && total == 2);
+    auto folders = platform::listSkinFoldersIn(skins);
+    CHECK(folders.size() == 2 && folders[0] == "Cool Skin" && folders[1] == "Other");
+    CHECK(platform::skinFolderPath(skins, "Cool Skin") == skins + "/Cool Skin/Wrapped Skin");
+    CHECK(readFile(platform::skinFolderPath(skins, "Other") + "/skin.ini").find("Wrapped") != std::string::npos);
+    CHECK(readFile(skins + "/imported/Cool Skin.osk").size() > 0);
+    CHECK(readFile(imported + "/Other.osk").size() > 0);
     std::string cmd = std::string("rm -rf '") + dir + "'";
     CHECK(std::system(cmd.c_str()) == 0);
 }
@@ -1225,6 +1247,67 @@ void testMp4() {
 
 } // namespace
 
+void testSkinConfig() {
+    std::printf("skin config\n");
+    using core::SkinKind;
+    CHECK(core::parseSkinChoice("").kind == SkinKind::Argon);
+    CHECK(core::parseSkinChoice("argon-pro").kind == SkinKind::ArgonPro);
+    CHECK(core::parseSkinChoice("triangles").kind == SkinKind::Triangles);
+    CHECK(core::parseSkinChoice("classic").kind == SkinKind::Classic);
+    core::SkinChoice u = core::parseSkinChoice("user:My Skin");
+    CHECK(u.kind == SkinKind::User && u.userFolder == "My Skin");
+    CHECK(core::skinChoiceValue(u) == "user:My Skin");
+    CHECK(core::parseSkinChoice("user:../x").kind == SkinKind::Argon);
+    CHECK(core::parseSkinChoice("user:a/b").kind == SkinKind::Argon);
+    CHECK(core::parseSkinChoice("user:").kind == SkinKind::Argon);
+    for (const char* v : {"argon", "argon-pro", "triangles", "classic"})
+        CHECK(core::skinChoiceValue(core::parseSkinChoice(v)) == v);
+    auto choices = core::skinChoices({"zeta", "Alpha", "bad/name"});
+    CHECK(choices.size() == 6);
+    CHECK(choices[4].userFolder == "Alpha" && choices[5].userFolder == "zeta");
+    CHECK(core::skinChoiceLabel(choices[1]) == "Argon Pro");
+
+    core::SkinIni ini;
+    core::parseSkinIni("\xEF\xBB\xBF[General]\r\nName: Test Skin\r\nAuthor:someone // comment\r\n"
+                       "AllowSliderBallTint: 1\nHitCircleOverlayAboveNumer: 0\n"
+                       "[Colours]\nCombo1 : 255, 0, 0\nCombo2: 0,255,0,128\nCombo3: bad\nSliderBorder: 1,2,3\n"
+                       "SliderTrackOverride: 4,5,6\n[Fonts]\nHitCirclePrefix: fonts\\num\nHitCircleOverlap: 5\n",
+                       ini);
+    CHECK(ini.name == "Test Skin" && ini.author == "someone");
+    CHECK(ini.allowSliderBallTint && !ini.hitCircleOverlayAboveNumber);
+    CHECK(ini.comboColours.size() == 2 && ini.comboColours[0].r == 255 && ini.comboColours[1].g == 255);
+    CHECK(ini.sliderBorder.set && ini.sliderBorder.c.b == 3 && ini.sliderTrack.set && ini.sliderTrack.c.r == 4);
+    CHECK(!ini.sliderBall.set);
+    CHECK(ini.hitCirclePrefix == "fonts/num" && ini.hitCircleOverlap == 5);
+    core::parseSkinIni("[Fonts]\nHitCirclePrefix: ../../etc\n", ini);
+    CHECK(ini.hitCirclePrefix == "default" && ini.comboColours.empty());
+
+    auto paths = core::skinSoundPaths(SkinKind::ArgonPro, "soft-hitclap");
+    CHECK(paths.size() == 3 && paths[0] == "Samples/Gameplay/ArgonPro/soft-hitclap.wav" &&
+          paths[1] == "Samples/Gameplay/Argon/soft-hitclap.wav" && paths[2] == "Samples/Gameplay/soft-hitclap.wav");
+    paths = core::skinSoundPaths(SkinKind::Triangles, "combobreak");
+    CHECK(paths.size() == 1 && paths[0] == "Samples/Gameplay/combobreak.mp3");
+    paths = core::skinSoundPaths(SkinKind::Classic, "normal-hitnormal");
+    CHECK(paths.size() == 3 && paths[0] == "Skins/Legacy/normal-hitnormal.wav");
+    paths = core::skinSoundPaths(SkinKind::Argon, "menu-select");
+    CHECK(paths.size() == 1 && paths[0] == "Samples/UI/default-select.wav");
+    CHECK(core::skinSoundPaths(SkinKind::Argon, "nothing").empty());
+
+    CHECK(core::argonComboColours().size() == 6 && core::argonComboColours()[0].r == 241);
+    CHECK(core::defaultSkinComboColours().size() == 4);
+    CHECK(core::skinFolderFromArchive("My Skin (v2).osk") == "My Skin (v2)");
+    CHECK(core::skinFolderFromArchive("a:b?.osk") == "a_b_");
+    CHECK(core::skinFolderFromArchive("imported.osk") == "skin");
+    CHECK(core::skinFolderFromArchive("dots...osk") == "dots");
+
+    core::Beatmap m;
+    std::string err;
+    CHECK(core::parseBeatmap("osu file format v14\n[General]\nMode: 0\n[TimingPoints]\n0,500,4,1,0,100,1,0\n[HitObjects]\n64,64,100,1,0\n", m, &err));
+    CHECK(!m.customComboColors && !m.comboColors.empty());
+    CHECK(core::parseBeatmap("osu file format v14\n[General]\nMode: 0\n[Colours]\nCombo1 : 1,2,3\n[TimingPoints]\n0,500,4,1,0,100,1,0\n[HitObjects]\n64,64,100,1,0\n", m, &err));
+    CHECK(m.customComboColors && m.comboColors.size() == 1);
+}
+
 int main(int argc, char** argv) {
     if (argc > 1) g_dataDir = argv[1];
     testParse();
@@ -1264,6 +1347,7 @@ int main(int argc, char** argv) {
     testEasing();
     testStoryboard();
     testMp4();
+    testSkinConfig();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

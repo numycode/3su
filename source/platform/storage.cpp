@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "skin_config.hpp"
 #include "zip.hpp"
 
 namespace platform {
@@ -17,6 +18,7 @@ const char* const kDataDir = "sdmc:/3ds/3su";
 const char* const kSongsDir = "sdmc:/3ds/3su/songs";
 const char* const kSettingsPath = "sdmc:/3ds/3su/settings.ini";
 const char* const kImportedDir = "sdmc:/3ds/3su/imported";
+const char* const kSkinsDir = "sdmc:/3ds/3su/skins";
 const char* const kCachePath = "sdmc:/3ds/3su/library.cache";
 
 bool readTextFile(const std::string& path, std::string& out) {
@@ -48,6 +50,7 @@ void ensureDirectories() {
     mkdir("sdmc:/3ds", 0777);
     mkdir(kDataDir, 0777);
     mkdir(kSongsDir, 0777);
+    mkdir(kSkinsDir, 0777);
 }
 
 namespace {
@@ -250,12 +253,12 @@ ScanResult scanSongsIn(const std::string& songsDir, const std::string& cachePath
     return result;
 }
 
-namespace {
-
 bool pathExists(const std::string& path) {
     struct stat st;
     return stat(path.c_str(), &st) == 0;
 }
+
+namespace {
 
 // "name", or "name (2)", "name (3)"... whichever is free under `dir`.
 std::string freeName(const std::string& dir, const std::string& name, bool keepExtension = false) {
@@ -269,59 +272,59 @@ std::string freeName(const std::string& dir, const std::string& name, bool keepE
     return candidate;
 }
 
+std::vector<std::string> listArchives(const std::string& dir, const char* ext) {
+    std::vector<std::string> out;
+    if (DIR* root = opendir(dir.c_str())) {
+        while (struct dirent* e = readdir(root)) {
+            std::string name = e->d_name;
+            if (endsWithNoCase(name, ext) && !isDirectory(dir + "/" + name)) out.push_back(name);
+        }
+        closedir(root);
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
 } // namespace
 
 bool hasArchivesToImport() {
-    bool found = false;
-    if (DIR* root = opendir(kSongsDir)) {
-        while (struct dirent* e = readdir(root)) {
-            if (endsWithNoCase(e->d_name, ".osz")) {
-                found = true;
-                break;
-            }
-        }
-        closedir(root);
-    }
-    return found;
+    return !listArchives(kSongsDir, ".osz").empty() || !listArchives(kSongsDir, ".osk").empty() ||
+           !listArchives(kSkinsDir, ".osk").empty();
 }
 
 ImportResult importArchives(const std::function<bool(const ImportProgress&)>& progress, bool keepVideos) {
-    return importArchivesIn(kSongsDir, kImportedDir, progress, keepVideos);
+    return importArchivesIn(kSongsDir, kImportedDir, progress, keepVideos, kSkinsDir);
 }
 
-ImportResult importArchivesIn(const std::string& songsDir, const std::string& importedDir,
-                              const std::function<bool(const ImportProgress&)>& progress, bool keepVideos) {
-    ImportResult result;
-    std::vector<std::string> archives;
-    if (DIR* root = opendir(songsDir.c_str())) {
-        while (struct dirent* e = readdir(root)) {
-            std::string name = e->d_name;
-            if (endsWithNoCase(name, ".osz") && !isDirectory(songsDir + "/" + name)) archives.push_back(name);
-        }
-        closedir(root);
-    }
-    std::sort(archives.begin(), archives.end());
-    if (archives.empty()) return result;
-    mkdir(importedDir.c_str(), 0777);
+namespace {
 
-    ImportProgress p;
-    p.archives = static_cast<int>(archives.size());
+// Extracts every `ext` archive in `srcDir` into its own folder under
+// `destDir`, then moves the archive to `importedDir`.
+ImportResult importFolder(const std::string& srcDir, const std::string& destDir, const std::string& importedDir,
+                          const char* ext, const std::function<bool(const ImportProgress&)>& progress,
+                          bool keepVideos, ImportProgress& p, int archiveBase, int archiveTotal) {
+    ImportResult result;
+    std::vector<std::string> archives = listArchives(srcDir, ext);
+    if (archives.empty()) return result;
+    mkdir(destDir.c_str(), 0777);
+    mkdir(importedDir.c_str(), 0777);
+    p.archives = archiveTotal;
     auto makeDir = [](const std::string& path) { return mkdir(path.c_str(), 0777) == 0 || isDirectory(path); };
 
     for (size_t i = 0; i < archives.size(); ++i) {
         const std::string& file = archives[i];
-        p.archive = static_cast<int>(i) + 1;
+        p.archive = archiveBase + static_cast<int>(i) + 1;
         p.name = file;
         p.file = p.files = 0;
         p.bytes = p.totalBytes = 0;
         if (progress && !progress(p)) break;
 
-        std::string stem = core::sanitizeFileName(file.substr(0, file.size() - 4));
-        if (stem.empty()) stem = "beatmap";
+        std::string stem = core::skinFolderFromArchive(file);
+        if (stem == "skin" && std::string(ext) == ".osz") stem = "beatmap";
         // Reuse a ".part" folder left by an interrupted import instead of piling up new ones.
-        std::string folder = pathExists(songsDir + "/" + stem + ".part") ? stem : freeName(songsDir, stem);
-        std::string partDir = songsDir + "/" + folder + ".part";
-        std::string zipPath = songsDir + "/" + file;
+        std::string folder = pathExists(destDir + "/" + stem + ".part") ? stem : freeName(destDir, stem);
+        std::string partDir = destDir + "/" + folder + ".part";
+        std::string zipPath = srcDir + "/" + file;
 
         core::ExtractOptions opt;
         opt.keepMp4Videos = keepVideos;
@@ -336,8 +339,8 @@ ImportResult importArchivesIn(const std::string& songsDir, const std::string& im
         };
         std::string error;
         bool ok = core::extractArchive(zipPath, partDir, makeDir, opt, &error);
-        std::string finalDir = songsDir + "/" + folder;
-        if (pathExists(finalDir)) finalDir = songsDir + "/" + freeName(songsDir, folder);
+        std::string finalDir = destDir + "/" + folder;
+        if (pathExists(finalDir)) finalDir = destDir + "/" + freeName(destDir, folder);
         if (ok && std::rename(partDir.c_str(), finalDir.c_str()) != 0) {
             ok = false;
             error = "cannot rename folder";
@@ -350,10 +353,84 @@ ImportResult importArchivesIn(const std::string& songsDir, const std::string& im
             ++result.failed;
             result.lastError = file + ": " + error;
         }
-        if (stopped) break;
+        if (stopped) {
+            result.stopped = true;
+            break;
+        }
     }
     return result;
 }
+
+void addResult(ImportResult& into, const ImportResult& r) {
+    into.imported += r.imported;
+    into.failed += r.failed;
+    if (!r.lastError.empty()) into.lastError = r.lastError;
+    into.stopped = into.stopped || r.stopped;
+}
+
+} // namespace
+
+ImportResult importArchivesIn(const std::string& songsDir, const std::string& importedDir,
+                              const std::function<bool(const ImportProgress&)>& progress, bool keepVideos,
+                              const std::string& skinsDir) {
+    ImportProgress p;
+    const std::string skinsImported = skinsDir.empty() ? std::string() : skinsDir + "/imported";
+    int songArchives = static_cast<int>(listArchives(songsDir, ".osz").size());
+    int skinArchives = 0;
+    if (!skinsDir.empty())
+        skinArchives = static_cast<int>(listArchives(songsDir, ".osk").size() + listArchives(skinsDir, ".osk").size());
+    const int total = songArchives + skinArchives;
+    ImportResult result = importFolder(songsDir, songsDir, importedDir, ".osz", progress, keepVideos, p, 0, total);
+    if (skinsDir.empty() || result.stopped) return result;
+    // Skins dropped in the songs folder by mistake are picked up too.
+    int base = songArchives;
+    int inSongs = static_cast<int>(listArchives(songsDir, ".osk").size());
+    addResult(result, importFolder(songsDir, skinsDir, importedDir, ".osk", progress, false, p, base, total));
+    if (result.stopped) return result;
+    addResult(result, importFolder(skinsDir, skinsDir, skinsImported, ".osk", progress, false, p, base + inSongs, total));
+    return result;
+}
+
+std::vector<std::string> listSkinFolders() { return listSkinFoldersIn(kSkinsDir); }
+
+std::vector<std::string> listSkinFoldersIn(const std::string& skinsDir) {
+    std::vector<std::string> out;
+    if (DIR* root = opendir(skinsDir.c_str())) {
+        while (struct dirent* e = readdir(root)) {
+            std::string name = e->d_name;
+            if (name.empty() || name[0] == '.' || name == "imported" || endsWithNoCase(name, ".part")) continue;
+            if (isDirectory(skinsDir + "/" + name)) out.push_back(name);
+        }
+        closedir(root);
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+std::string skinFolderPath(const std::string& skinsDir, const std::string& folder) {
+    std::string dir = skinsDir + "/" + folder;
+    // Many .osk archives wrap the skin in one more folder: use it when the
+    // top level has no skin.ini and exactly one subfolder.
+    if (pathExists(dir + "/skin.ini")) return dir;
+    std::string only;
+    int dirs = 0, files = 0;
+    if (DIR* d = opendir(dir.c_str())) {
+        while (struct dirent* e = readdir(d)) {
+            std::string name = e->d_name;
+            if (name == "." || name == "..") continue;
+            if (isDirectory(dir + "/" + name)) {
+                ++dirs;
+                only = name;
+            } else {
+                ++files;
+            }
+        }
+        closedir(d);
+    }
+    if (dirs == 1 && files == 0) return dir + "/" + only;
+    return dir;
+}
+
 
 void Settings::load() {
     std::string text;
@@ -387,6 +464,7 @@ void Settings::parse(const std::string& text) {
         else if (key == "background_blur") backgroundBlurPercent = std::clamp(std::atoi(value.c_str()), 0, 100);
         else if (key == "storyboard") showStoryboard = value == "1";
         else if (key == "video") showVideo = value == "1";
+        else if (key == "skin") skin = value;
         else if (key == "perf_overlay") perfOverlay = value == "1";
         else if (key == "mods") mods = static_cast<uint32_t>(std::strtoul(value.c_str(), nullptr, 10));
         else if (key == "last_song") lastSong = value;
@@ -415,6 +493,7 @@ std::string Settings::serialize() const {
     out += buf;
     out += std::string("storyboard=") + (showStoryboard ? "1" : "0") + "\n";
     out += std::string("video=") + (showVideo ? "1" : "0") + "\n";
+    out += "skin=" + skin + "\n";
     out += std::string("perf_overlay=") + (perfOverlay ? "1" : "0") + "\n";
     out += "last_song=" + lastSong + "\n";
     return out;

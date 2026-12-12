@@ -6,9 +6,9 @@
 // A sound is looked up in this order:
 //   1. the beatmap's own folder (when the beatmap asks for it, see
 //      core::beatmapSampleFiles),
-//   2. the optional skin folder sdmc:/3ds/3su/skin/ (for example the
-//      separately licensed resources described in resources/README.md),
-//   3. 3su's own synthesized defaults (core::synthesizeDefault).
+//   2. the user skin's folder (or, for Classic, sdmc:/3ds/3su/skin/),
+//   3. the bundled samples of the chosen skin (core::skinSoundPaths),
+//   4. 3su's own synthesized defaults (core::synthesizeDefault).
 
 #include <3ds.h>
 
@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "hitsounds.hpp"
+#include "skin_config.hpp"
 
 namespace platform {
 
@@ -45,6 +46,9 @@ public:
     void playBeatmapFile(const std::string& relPath, float volume);
     void preloadBeatmapFile(const std::string& relPath);
 
+    // Skin sounds come from this skin from now on (drops cached ones).
+    void setSkin(core::SkinKind kind, const std::string& userPath);
+
     // Beatmap samples come from this folder until the next call (or clear).
     void setBeatmapFolder(const std::string& folder);
     void clearBeatmapSounds();
@@ -62,6 +66,8 @@ private:
     std::unordered_set<std::string> beatmapFiles_;   // lowercase names in the folder
     std::unordered_set<std::string> skinFiles_;
     bool skinListed_ = false;
+    core::SkinKind kind_ = core::SkinKind::Argon;
+    std::string userPath_;
     std::string folder_;
     float volume_ = 0.8f;
 

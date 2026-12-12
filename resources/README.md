@@ -17,7 +17,7 @@ into the `.3dsx` (RomFS).
 
 ## Sounds from another set
 
-3su looks for sounds in `sdmc:/3ds/3su/skin/` before its built-in ones. You can copy
+With the Classic skin, 3su looks for sounds in `sdmc:/3ds/3su/skin/` before its built-in ones (an imported skin uses its own folder). You can copy
 WAV/Ogg/MP3 files from a sound set whose licence allows it there yourself, for example
 a CC BY-NC 4.0 set such as the lazer resources' gameplay samples, keeping that set's
 licence and attribution with the files. File names follow the `.osu` sample names

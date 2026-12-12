@@ -221,6 +221,51 @@ void ring(float x, float y, float radius, float thickness, Rgba c, int segments)
     arc(x, y, radius, thickness, 0.0f, 2.0f * kPi, c, segments);
 }
 
+void circleGradientV(float x, float y, float radius, Rgba top, Rgba bottom) {
+    if (radius <= 0.0f || (top.a <= 0.0f && bottom.a <= 0.0f)) return;
+    u32 t = top.packed(), b = bottom.packed();
+    C2D_DrawCircle(x, y, kDepth, radius, t, t, b, b);
+    g_vertices += 6;
+}
+
+void ringGradientV(float x, float y, float radius, float thickness, Rgba top, Rgba bottom, int segments) {
+    if (radius <= 0.0f || thickness <= 0.0f || (top.a <= 0.0f && bottom.a <= 0.0f)) return;
+    float inner = std::max(0.0f, radius - thickness);
+    segments = std::min(segments, std::max(12, static_cast<int>(radius * 0.9f)));
+    g_vertices += 6 * static_cast<size_t>(segments);
+    // Colour at a height in the ring's bounding box.
+    auto at = [&](float py) {
+        float k = std::clamp((py - (y - radius)) / (2.0f * radius), 0.0f, 1.0f);
+        return mix(top, bottom, k).packed();
+    };
+    const float step = 2.0f * kPi / segments;
+    float ca = 1.0f, sa = 0.0f;
+    for (int i = 0; i < segments; ++i) {
+        float a1 = step * (i + 1);
+        float cb = std::cos(a1), sb = std::sin(a1);
+        float ox0 = x + ca * radius, oy0 = y + sa * radius;
+        float ix0 = x + ca * inner, iy0 = y + sa * inner;
+        float ox1 = x + cb * radius, oy1 = y + sb * radius;
+        float ix1 = x + cb * inner, iy1 = y + sb * inner;
+        C2D_DrawTriangle(ox0, oy0, at(oy0), ix0, iy0, at(iy0), ox1, oy1, at(oy1), kDepth);
+        C2D_DrawTriangle(ix0, iy0, at(iy0), ix1, iy1, at(iy1), ox1, oy1, at(oy1), kDepth);
+        ca = cb;
+        sa = sb;
+    }
+}
+
+void glow(float x, float y, float inner, float outer, Rgba c) {
+    if (outer <= inner || c.a <= 0.0f) return;
+    // Additive discs: each adds a little, so the middle ends up brightest.
+    constexpr int kSteps = 4;
+    setAdditive(true);
+    for (int i = 0; i < kSteps; ++i) {
+        float rad = outer - (outer - inner) * static_cast<float>(i) / kSteps;
+        circle(x, y, rad, c.fade(1.0f / kSteps));
+    }
+    setAdditive(false);
+}
+
 void line(float x0, float y0, float x1, float y1, float thickness, Rgba c) {
     u32 p = c.packed();
     C2D_DrawLine(x0, y0, p, x1, y1, p, thickness, kDepth);

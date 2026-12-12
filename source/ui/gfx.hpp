@@ -75,6 +75,11 @@ void circle(float x, float y, float radius, Rgba c);
 void ring(float x, float y, float radius, float thickness, Rgba c, int segments = 32);
 void arc(float x, float y, float radius, float thickness, float startAngle, float sweep, Rgba c, int segments = 32);
 void line(float x0, float y0, float x1, float y1, float thickness, Rgba c);
+// Vertical gradients (top colour to bottom colour), like lazer's GradientVertical.
+void circleGradientV(float x, float y, float radius, Rgba top, Rgba bottom);
+void ringGradientV(float x, float y, float radius, float thickness, Rgba top, Rgba bottom, int segments = 32);
+// A soft additive glow: concentric discs fading out from `inner` to `outer` radius.
+void glow(float x, float y, float inner, float outer, Rgba c);
 void triangle(float x0, float y0, float x1, float y1, float x2, float y2, Rgba c);
 // Parallelogram leaning right by `skew` px over its height, like lazer's wedges.
 void skewRect(float x, float y, float w, float h, float skew, Rgba c);
