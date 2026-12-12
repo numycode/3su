@@ -100,7 +100,9 @@ bool PlayScreen::load(AppContext& ctx, const platform::SongEntry& song, std::str
         return false;
     }
     if (!core::parseBeatmap(text, map_, error)) return false;
-    mods_ = core::ModSet::fromBits(ctx.settings.mods);
+    multi_ = ctx.multiPlay.active;
+    quitAskTick_ = 0;
+    mods_ = core::ModSet::fromBits(multi_ ? ctx.multiPlay.mods : ctx.settings.mods);
     setPlayfieldScale(ctx.settings.playfieldScalePercent);
     core::applyMods(map_, mods_);
 
@@ -170,6 +172,13 @@ void PlayScreen::restart(AppContext& ctx) {
         musicStarted_ = true;
     }
     clock_.reset(startTime_);
+    if (multi_) {
+        // A multiplayer round: wait in the lead-in until everyone's time zero,
+        // so all consoles reach the first note together.
+        double waitMs = (static_cast<double>(ctx.multiPlay.zeroTick) - static_cast<double>(svcGetSystemTick())) /
+                        kTicksPerMs;
+        if (waitMs > 0.0) clock_.reset(startTime_ - waitMs * mods_.rate());
+    }
     storyboard_.resetSamples(startTime_);
     raw_.clear();
     ctx.input.start();
@@ -231,7 +240,7 @@ double PlayScreen::gameTimeAt(u64 tick, const AppContext& ctx) const {
     return clock_.at(tick) - ctx.settings.audioOffsetMs * mods_.rate();
 }
 
-bool PlayScreen::canSkip() const { return map_.firstObjectTime() - game_.difficulty().preempt - now_ > 3000.0; }
+bool PlayScreen::canSkip() const { return !multi_ && map_.firstObjectTime() - game_.difficulty().preempt - now_ > 3000.0; }
 
 void PlayScreen::skipIntro(AppContext& ctx) {
     double target = map_.firstObjectTime() - game_.difficulty().preempt - 1500.0;
@@ -370,7 +379,7 @@ void PlayScreen::finish(AppContext& ctx) {
 ScreenId PlayScreen::update(AppContext& ctx, const FrameInput& in) {
     // Pause and fail menus, like lazer's GameplayMenuOverlay: Continue/Retry/Quit
     // when paused, Retry/Quit after a fail.
-    bool failMenu = state_ == State::Failed && msSince(stateTick_) > kFailAnimMs;
+    bool failMenu = !multi_ && state_ == State::Failed && msSince(stateTick_) > kFailAnimMs;
     if (state_ == State::Paused || failMenu) {
         const int n = failMenu ? 2 : 3;
         int before = pauseChoice_;
@@ -414,7 +423,17 @@ ScreenId PlayScreen::update(AppContext& ctx, const FrameInput& in) {
     if (state_ == State::Playing && storyboardOn_) storyboard_.playSamples(now_, passing());
 
     if (state_ == State::Playing) {
-        if (in.down & KEY_START) {
+        if ((in.down & KEY_START) && multi_) {
+            // No pausing in a multiplayer round; START twice leaves it.
+            if (quitAskTick_ != 0 && msSince(quitAskTick_) < 2000.0) {
+                ctx.multi->reportScore(game_.score(), core::net::PlayerState::Quit, true);
+                ctx.multiPlay.active = false;
+                leave(ctx);
+                return ScreenId::Lobby;
+            }
+            quitAskTick_ = svcGetSystemTick();
+            platform::Sfx::get().play("menu-hover");
+        } else if (in.down & KEY_START) {
             togglePause(ctx, true);
             return ScreenId::Play;
         }
@@ -438,7 +457,8 @@ ScreenId PlayScreen::update(AppContext& ctx, const FrameInput& in) {
         game_.update(now_);
         playHitSounds();
 
-        if (game_.failed() && mods_.restartOnFail()) {
+        if (multi_ && ctx.multi) ctx.multi->reportScore(game_.score(), core::net::PlayerState::Playing);
+        if (game_.failed() && mods_.restartOnFail() && !multi_) {
             restart(ctx); // Perfect restarts straight away, like lazer
             return ScreenId::Play;
         }
@@ -447,9 +467,11 @@ ScreenId PlayScreen::update(AppContext& ctx, const FrameInput& in) {
             stateTick_ = svcGetSystemTick();
             pauseChoice_ = 0;
             platform::Sfx::get().play("failsound");
+            if (multi_ && ctx.multi) ctx.multi->reportScore(game_.score(), core::net::PlayerState::Failed, true);
         } else if (game_.finished()) {
             state_ = State::Finished;
             stateTick_ = svcGetSystemTick();
+            if (multi_ && ctx.multi) ctx.multi->reportScore(game_.score(), core::net::PlayerState::Finished, true);
         }
     } else if (state_ == State::Failed) {
         // Fail animation: the music slows down and fades out, like lazer's.
@@ -458,6 +480,12 @@ ScreenId PlayScreen::update(AppContext& ctx, const FrameInput& in) {
         ctx.music.setVolume(ctx.settings.musicVolume * static_cast<float>(1.0 - k));
         ctx.music.setRate(mods_.rate() * (1.0 - 0.75 * k));
         if (t > kFailAnimMs && ctx.music.isOpen()) ctx.music.setPaused(true);
+        if (multi_ && t > kFailAnimMs) {
+            // No retry in a round: on to the results and the room's scores.
+            finish(ctx);
+            leave(ctx);
+            return ScreenId::Results;
+        }
     } else if (state_ == State::Finished) {
         feedInputs(ctx); // keep the cursor alive
         if (now_ > endTime_ + 1200.0 || msSince(stateTick_) > 2500.0 || (in.down & KEY_A)) {
@@ -658,6 +686,12 @@ void PlayScreen::drawHud(AppContext& ctx) {
     char buf[48];
     std::snprintf(buf, sizeof(buf), "%dx", s.combo);
     text(buf, 12, 186 - 10.0f * (pulse - 1.0f), 1.1f * pulse, theme::text);
+
+    // Multiplayer: everyone's live score, left side.
+    if (multi_ && ctx.multi && ctx.multi->session())
+        drawStandings(ctx.multi->session()->room(), ctx.multi->session()->selfId(), 8, 52, 150, 5, 0.85f);
+    if (multi_ && quitAskTick_ != 0 && msSince(quitAskTick_) < 2000.0)
+        textCentered("Press START again to leave the round", 200, 140, 0.5f, theme::text);
 
     // Judgement counts.
     const struct {

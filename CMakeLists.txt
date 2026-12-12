@@ -12,6 +12,8 @@ add_library(3su_core STATIC
     source/core/difficulty.cpp
     source/core/easing.cpp
     source/core/skin_config.cpp
+    source/core/md5.cpp
+    source/core/netplay.cpp
     source/core/gameplay.cpp
     source/core/hitsounds.cpp
     source/core/image.cpp

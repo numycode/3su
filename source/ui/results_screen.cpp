@@ -40,10 +40,20 @@ void ResultsScreen::enter(AppContext&) {
     rankSound_ = false;
 }
 
-ScreenId ResultsScreen::update(AppContext&, const FrameInput& in) {
+ScreenId ResultsScreen::update(AppContext& ctx, const FrameInput& in) {
     // The first press only skips the animation.
     if (msSince(enterTick_) < kFillMs && (in.down & (KEY_A | KEY_B | KEY_X | KEY_START) || in.touch.down)) {
         enterTick_ -= static_cast<u64>(kFillMs * CPU_TICKS_PER_MSEC);
+        return ScreenId::Results;
+    }
+    if (ctx.multiPlay.active) {
+        // A multiplayer round: one way out, back to the room.
+        bool room = (in.down & (KEY_A | KEY_B | KEY_START)) ||
+                    (in.touch.down && in.touch.y >= kButtonY && in.touch.y <= kButtonY + 32);
+        if (room || !(ctx.multi && ctx.multi->inRoom())) {
+            ctx.multiPlay.active = false;
+            return ctx.multi && ctx.multi->inRoom() ? ScreenId::Lobby : ScreenId::SongSelect;
+        }
         return ScreenId::Results;
     }
     if (in.down & (KEY_B | KEY_START | KEY_A)) return ScreenId::SongSelect;
@@ -157,6 +167,19 @@ void ResultsScreen::draw(AppContext& ctx) {
         textCentered(rows[i].name, x + 36.5f, y + 11, 0.42f, rows[i].color.fade(e));
         std::snprintf(buf, sizeof(buf), "%d", static_cast<int>(rows[i].count * fill + 0.5f));
         textCentered(buf, x + 36.5f, y + 26, 0.6f, theme::text.fade(e));
+    }
+
+    const bool multi = ctx.multiPlay.active && ctx.multi && ctx.multi->session();
+    if (multi) {
+        // The room's scoreboard in place of the timing graph.
+        const core::net::Session* ses = ctx.multi->session();
+        roundRect(8, 52, 304, 140, 8, theme::surface.fade(0.9f));
+        text(ses->room().phase == core::net::Phase::Results ? "room results" : "waiting for the others", 16, 56,
+             0.42f, theme::textDim);
+        drawStandings(ses->room(), ses->selfId(), 14, 74, 292, 6, 1.0f);
+        roundRect(88, kButtonY, 144, 32, 8, theme::accent);
+        textCentered("Room (A)", 160, kButtonY + 16, 0.5f, theme::background);
+        return;
     }
 
     // Hit timing distribution (lazer's HitEventTimingDistributionGraph).

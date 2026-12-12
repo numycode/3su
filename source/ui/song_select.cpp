@@ -28,10 +28,11 @@ struct Box {
 // Bottom screen: carousel above the footer.
 constexpr float kCarouselBottom = 204.0f;
 constexpr float kSetH = 38.0f, kSetGap = 4.0f, kDiffH = 26.0f, kAnchorY = 92.0f;
-const Box kModsButton{4, 208, 76, 28};
-const Box kRandomButton{84, 208, 72, 28};
-const Box kOptionsButton{160, 208, 72, 28};
-const Box kPlayButton{236, 208, 80, 28};
+const Box kModsButton{4, 208, 58, 28};
+const Box kRandomButton{64, 208, 58, 28};
+const Box kMultiButton{124, 208, 58, 28};
+const Box kOptionsButton{184, 208, 58, 28};
+const Box kPlayButton{244, 208, 72, 28};
 
 // Difficulty colour inside a set, from easiest to hardest by AR + OD + CS
 // (3su has no star rating yet, so this is a relative order only).
@@ -197,8 +198,14 @@ ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
         dragging_ = false;
         return ScreenId::SongSelect;
     }
-    if (in.down & KEY_START) return ScreenId::Quit;
-    if (in.down & KEY_SELECT) return ScreenId::Settings;
+    if (ctx.multiPick) {
+        // Choosing the room's map: B goes back to the room.
+        if (in.down & (KEY_B | KEY_START)) return ScreenId::Lobby;
+    } else {
+        if (in.down & KEY_START) return ScreenId::Quit;
+        if (in.down & KEY_SELECT) return ScreenId::Settings;
+        if (in.down & KEY_B) return ScreenId::Lobby;
+    }
 
     if (!songs.empty()) {
         if (in.repeat & kMenuUp) select(ctx, ctx.selected - 1);
@@ -246,7 +253,8 @@ ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
                 modSelect_.show();
                 platform::Sfx::get().play("menu-select");
             } else if (kRandomButton.contains(tx, ty)) randomSet(ctx);
-            else if (kOptionsButton.contains(tx, ty)) return ScreenId::Settings;
+            else if (kMultiButton.contains(tx, ty)) return ScreenId::Lobby;
+            else if (kOptionsButton.contains(tx, ty) && !ctx.multiPick) return ScreenId::Settings;
         } else if (!songs.empty()) {
             dragging_ = true;
             fling_ = 0.0f;
@@ -319,7 +327,8 @@ void SongSelectScreen::draw(AppContext& ctx) {
     // Toolbar.
     rect(0, 0, kTopWidth, 20, Rgba(0, 0, 0, 0.55f));
     text("3su", 8, 1, 0.55f, theme::accent);
-    text("song select", 40, 4, 0.42f, theme::textDim);
+    text(ctx.multiPick ? "choose the room's map" : "song select", 40, 4, 0.42f,
+         ctx.multiPick ? theme::accent : theme::textDim);
     std::snprintf(buf, sizeof(buf), "%d beatmaps", static_cast<int>(songs.size()));
     text(buf, 392, 4, 0.42f, theme::textDim, Align::Right);
 
@@ -463,7 +472,7 @@ void SongSelectScreen::draw(AppContext& ctx) {
     rect(0, kCarouselBottom, kBottomWidth, kScreenHeight - kCarouselBottom, Rgba(0, 0, 0, 0.75f));
     rect(0, kCarouselBottom, kBottomWidth, 1, Rgba(1, 1, 1, 0.08f));
     if (mods.empty()) {
-        button(kModsButton, "Mods (X)", Rgba::hex(0x2e3040), theme::text);
+        button(kModsButton, "Mods (X)", Rgba::hex(0x2e3040), theme::text, 0.4f);
     } else {
         const Box& b = kModsButton;
         skewRect(b.x + 2, b.y, b.w - 4, b.h, 4.0f, Rgba::hex(0x3a3d52));
@@ -472,9 +481,10 @@ void SongSelectScreen::draw(AppContext& ctx) {
         float scale = std::min(0.8f, (b.w - 10.0f) / (n * 32.0f));
         drawModTags(mods, b.x + 6, b.y + b.h / 2 - 8.0f * scale, scale);
     }
-    button(kRandomButton, "Random (Y)", Rgba::hex(0x2e3040), theme::text);
-    button(kOptionsButton, "Options", Rgba::hex(0x2e3040), theme::text);
-    button(kPlayButton, "Play (A)", songs.empty() ? theme::surface : theme::accent,
+    button(kRandomButton, "Random (Y)", Rgba::hex(0x2e3040), theme::text, 0.38f);
+    button(kMultiButton, ctx.multiPick ? "Room (B)" : "Multi (B)", Rgba::hex(0x2e3040), theme::text, 0.4f);
+    button(kOptionsButton, "Options", Rgba::hex(0x2e3040), ctx.multiPick ? theme::textDim : theme::text, 0.4f);
+    button(kPlayButton, ctx.multiPick ? "Pick (A)" : "Play (A)", songs.empty() ? theme::surface : theme::accent,
            songs.empty() ? theme::textDim : theme::background, 0.5f);
 
     if (!ctx.audioOk) text("No sound: dump DSP firmware to sdmc:/3ds/dspfirm.cdc", 8, 190, 0.36f, theme::meh);

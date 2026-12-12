@@ -1,0 +1,222 @@
+#include "multiplayer.hpp"
+
+#include <algorithm>
+#include <cctype>
+
+#include "md5.hpp"
+#include "mods.hpp"
+
+namespace ui {
+namespace {
+
+std::string lowerCopy(const std::string& s) {
+    std::string out = s;
+    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+}
+
+} // namespace
+
+Multiplayer::~Multiplayer() { shutdown(); }
+
+void Multiplayer::shutdown() {
+    if (scanThread_) {
+        threadJoin(scanThread_, U64_MAX);
+        threadFree(scanThread_);
+        scanThread_ = nullptr;
+    }
+    leave();
+    link_.shutdown();
+}
+
+double Multiplayer::nowMs() { return static_cast<double>(svcGetSystemTick()) / (SYSCLOCK_ARM11 / 1000.0); }
+
+void Multiplayer::scanThread(void* arg) {
+    auto* self = static_cast<Multiplayer*>(arg);
+    std::vector<platform::LanRoom> found;
+    std::string error;
+    // Two passes: a room that was just created can miss the first one.
+    for (int pass = 0; pass < 2 && found.empty(); ++pass) {
+        if (!self->link_.scan(found, &error)) break;
+    }
+    self->rooms_ = std::move(found);
+    self->scanError_ = error;
+    self->scanFinished_ = true;
+    self->scanBusy_ = false;
+}
+
+bool Multiplayer::startScan(std::string* error) {
+    if (scanBusy_ || session_) return false;
+    if (scanThread_) {
+        threadJoin(scanThread_, U64_MAX);
+        threadFree(scanThread_);
+        scanThread_ = nullptr;
+    }
+    if (!link_.init(error)) return false;
+    link_.close();
+    rooms_.clear();
+    scanError_.clear();
+    scanFinished_ = false;
+    scanBusy_ = true;
+    s32 prio = 0x30;
+    svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
+    scanThread_ = threadCreate(scanThread, this, 32 * 1024, prio + 1, -1, false);
+    if (!scanThread_) {
+        scanBusy_ = false;
+        if (error) *error = "Cannot start the room search.";
+        return false;
+    }
+    return true;
+}
+
+std::string Multiplayer::defaultName() {
+    std::string error;
+    if (!link_.init(&error)) return "Player";
+    std::string name = link_.consoleUserName();
+    return name.empty() ? "Player" : name;
+}
+
+bool Multiplayer::host(const std::string& playerName, std::string* error) {
+    if (scanBusy_) return false;
+    leave();
+    if (!link_.init(error) || !link_.host(error)) return false;
+    session_ = std::make_unique<core::net::Session>(link_, playerName);
+    closedReason_.clear();
+    roomMd5_.clear();
+    roomSong_ = -1;
+    wantReady_ = false;
+    beaconTitle_.clear();
+    link_.setBeaconInfo(playerName, "");
+    return true;
+}
+
+bool Multiplayer::join(size_t roomIndex, const std::string& playerName, std::string* error) {
+    if (scanBusy_ || roomIndex >= rooms_.size()) return false;
+    leave();
+    if (!link_.init(error) || !link_.join(rooms_[roomIndex], error)) return false;
+    session_ = std::make_unique<core::net::Session>(link_, playerName);
+    closedReason_.clear();
+    roomMd5_.clear();
+    roomSong_ = -1;
+    wantReady_ = false;
+    return true;
+}
+
+void Multiplayer::leave() {
+    if (session_) {
+        session_->leave();
+        // Give the Leave frame a moment to go out before the network closes.
+        for (int i = 0; i < 3; ++i) session_->update(nowMs());
+        if (closedReason_.empty() && session_->closedReason() != "You left the room.")
+            closedReason_ = session_->closedReason();
+        session_.reset();
+    }
+    link_.close();
+    roomSong_ = -1;
+    roomMd5_.clear();
+}
+
+std::string Multiplayer::takeClosedReason() {
+    std::string r = closedReason_;
+    closedReason_.clear();
+    return r;
+}
+
+void Multiplayer::findRoomSong(const platform::ScanResult& library) {
+    const core::net::MapInfo& map = session_->room().map;
+    if (map.md5 == roomMd5_) return;
+    roomMd5_ = map.md5;
+    roomSong_ = -1;
+    if (map.empty()) return;
+    // Only hash beatmaps whose metadata matches, so this stays quick on big
+    // libraries.
+    const std::string title = lowerCopy(map.title), version = lowerCopy(map.version);
+    for (size_t i = 0; i < library.songs.size(); ++i) {
+        const platform::SongEntry& s = library.songs[i];
+        if (lowerCopy(s.meta.version) != version) continue;
+        if (lowerCopy(s.meta.title) != title && lowerCopy(s.meta.titleUnicode) != title) continue;
+        auto it = md5Cache_.find(s.osuPath);
+        if (it == md5Cache_.end()) it = md5Cache_.emplace(s.osuPath, core::md5File(s.osuPath)).first;
+        if (it->second == map.md5) {
+            roomSong_ = static_cast<int>(i);
+            return;
+        }
+    }
+}
+
+void Multiplayer::update(const platform::ScanResult& library) {
+    if (!session_) return;
+    session_->update(nowMs());
+    if (session_->closed()) {
+        closedReason_ = session_->closedReason();
+        session_.reset();
+        link_.close();
+        roomSong_ = -1;
+        roomMd5_.clear();
+        return;
+    }
+    findRoomSong(library);
+    if (session_->isHost()) {
+        const auto& map = session_->room().map;
+        std::string title = map.empty() ? std::string() : map.artist + " - " + map.title;
+        if (title != beaconTitle_) {
+            beaconTitle_ = title;
+            const core::net::Player* me = session_->self();
+            link_.setBeaconInfo(me ? me->name : std::string(), title);
+        }
+    } else if (session_->joined()) {
+        session_->setReady(wantReady_, roomSong_ >= 0);
+    }
+}
+
+bool Multiplayer::offerSong(const platform::ScanResult& library, int index, uint32_t mods) {
+    if (!session_ || !session_->isHost() || index < 0 || index >= static_cast<int>(library.songs.size())) return false;
+    const platform::SongEntry& s = library.songs[static_cast<size_t>(index)];
+    auto it = md5Cache_.find(s.osuPath);
+    if (it == md5Cache_.end()) it = md5Cache_.emplace(s.osuPath, core::md5File(s.osuPath)).first;
+    if (it->second.empty()) return false;
+    core::net::MapInfo map;
+    map.md5 = it->second;
+    map.title = s.meta.title;
+    map.artist = s.meta.artist;
+    map.version = s.meta.version;
+    // Autoplay would not be much of a match.
+    core::ModSet set = core::ModSet::fromBits(mods);
+    set.set(core::Mod::Autoplay, false);
+    map.mods = set.bits();
+    return session_->selectMap(map);
+}
+
+void Multiplayer::setReady(bool ready) {
+    wantReady_ = ready;
+    if (session_ && !session_->isHost()) session_->setReady(ready, roomSong_ >= 0);
+}
+
+bool Multiplayer::takeStart(u64& zeroTick) {
+    if (!session_) return false;
+    double zeroAt = 0.0;
+    uint32_t round = 0;
+    if (!session_->takeStart(zeroAt, round)) return false;
+    double delayMs = std::max(0.0, zeroAt - nowMs());
+    zeroTick = svcGetSystemTick() + static_cast<u64>(delayMs * (SYSCLOCK_ARM11 / 1000.0));
+    wantReady_ = false;
+    return true;
+}
+
+void Multiplayer::reportScore(const core::ScoreState& s, core::net::PlayerState state, bool force) {
+    if (!session_) return;
+    core::net::LiveScore l;
+    l.score = static_cast<uint32_t>(std::clamp<int64_t>(s.score, 0, 0xFFFFFFFF));
+    auto c16 = [](int v) { return static_cast<uint16_t>(std::clamp(v, 0, 0xFFFF)); };
+    l.combo = c16(s.combo);
+    l.maxCombo = c16(s.maxCombo);
+    l.accuracy = static_cast<uint16_t>(std::clamp(s.accuracy, 0.0, 1.0) * 10000.0 + 0.5);
+    l.health = static_cast<uint8_t>(std::clamp(s.health, 0.0, 1.0) * 255.0 + 0.5);
+    l.great = c16(s.great);
+    l.ok = c16(s.ok);
+    l.meh = c16(s.meh);
+    l.miss = c16(s.miss);
+    session_->sendScore(l, state, nowMs(), force);
+}
+
+} // namespace ui

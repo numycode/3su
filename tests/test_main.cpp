@@ -24,6 +24,10 @@
 #include "easing.hpp"
 #include "mp4.hpp"
 #include "skin_config.hpp"
+#include "md5.hpp"
+#include "netplay.hpp"
+#include <deque>
+#include <map>
 
 #include <sys/stat.h>
 #include <cerrno>
@@ -1308,6 +1312,263 @@ void testSkinConfig() {
     CHECK(m.customComboColors && m.comboColors.size() == 1);
 }
 
+void testMd5() {
+    std::printf("md5\n");
+    CHECK(core::md5Hex("") == "d41d8cd98f00b204e9800998ecf8427e");
+    CHECK(core::md5Hex("abc") == "900150983cd24fb0d6963f7d28e17f72");
+    CHECK(core::md5Hex("The quick brown fox jumps over the lazy dog") == "9e107d9d372bb6826bd81d3542a419d6");
+    std::string big(1000, 'a');
+    core::Md5 m;
+    for (size_t i = 0; i < big.size(); i += 7) m.update(big.data() + i, std::min<size_t>(7, big.size() - i));
+    CHECK(m.hexDigest() == core::md5Hex(big));
+    CHECK(core::md5Hex(std::string(64, 'x')).size() == 32);
+    CHECK(core::md5File(g_dataDir + "/test_map.osu") == core::md5Hex(readFile(g_dataDir + "/test_map.osu")));
+    CHECK(core::md5File(g_dataDir + "/missing.osu").empty());
+}
+
+namespace netfake {
+
+// An in-memory network: node 1 is the host. Loses `dropPercent` of the
+// packets (pseudo-randomly, the same every run).
+struct Hub {
+    std::map<uint16_t, std::deque<std::pair<uint16_t, std::string>>> inbox;
+    std::vector<uint16_t> nodes;
+    int dropPercent = 0;
+    uint32_t rng = 1;
+    void deliver(uint16_t src, uint16_t dst, const std::string& b) {
+        rng = rng * 1103515245u + 12345u;
+        if (dropPercent > 0 && static_cast<int>((rng >> 16) % 100) < dropPercent) return;
+        for (uint16_t n : nodes)
+            if (n != src && (dst == core::net::kBroadcast || dst == n)) inbox[n].push_back({src, b});
+    }
+};
+
+struct Link : core::net::Transport {
+    Hub& hub;
+    uint16_t id;
+    bool up = true;
+    Link(Hub& h, uint16_t i) : hub(h), id(i) { hub.nodes.push_back(i); }
+    uint16_t selfId() const override { return id; }
+    uint16_t hostId() const override { return 1; }
+    bool connected() const override { return up; }
+    std::vector<uint16_t> peers() const override {
+        std::vector<uint16_t> out;
+        for (uint16_t n : hub.nodes)
+            if (n != id) out.push_back(n);
+        return out;
+    }
+    void send(uint16_t dst, const std::string& b) override {
+        if (up) hub.deliver(id, dst, b);
+    }
+    bool receive(uint16_t& src, std::string& b) override {
+        auto& q = hub.inbox[id];
+        if (q.empty()) return false;
+        src = q.front().first;
+        b = q.front().second;
+        q.pop_front();
+        return true;
+    }
+    void drop() {
+        up = false;
+        hub.nodes.erase(std::remove(hub.nodes.begin(), hub.nodes.end(), id), hub.nodes.end());
+    }
+};
+
+} // namespace netfake
+
+void testNetplay() {
+    std::printf("netplay\n");
+    using namespace core::net;
+    // Wire format.
+    Message room;
+    room.type = MsgType::Room;
+    room.room.phase = Phase::Playing;
+    room.room.hostId = 1;
+    room.room.round = 7;
+    room.room.map = {std::string(32, 'a'), "Title \xE2\x98\x85", "Artist", "Hard", 0x18};
+    for (uint16_t i = 1; i <= 8; ++i) {
+        Player p;
+        p.id = i;
+        p.name = "Player with a very long name " + std::to_string(i);
+        p.ready = i % 2;
+        p.hasMap = true;
+        p.state = PlayerState::Finished;
+        p.score.score = 1000000u + i;
+        p.score.accuracy = 9876;
+        p.score.miss = i;
+        room.room.players.push_back(p);
+    }
+    std::string bytes = encode(room);
+    CHECK(bytes.size() <= kMaxPacket);
+    Message back;
+    CHECK(decode(bytes.data(), bytes.size(), back));
+    CHECK(back.type == MsgType::Room && back.room.round == 7 && back.room.phase == Phase::Playing);
+    CHECK(back.room.map == room.room.map);
+    CHECK(back.room.players.size() == 8 && back.room.players[7].score.score == 1000008u);
+    CHECK(back.room.players[0].name.size() == kMaxNameBytes && back.room.players[0].ready);
+    CHECK(back.room.players[3].score.miss == 4 && back.room.players[3].state == PlayerState::Finished);
+    // Truncations, extra bytes and corruptions never decode into garbage.
+    for (size_t n = 0; n < bytes.size(); ++n) CHECK(!decode(bytes.data(), n, back));
+    std::string extra = bytes + "x";
+    CHECK(!decode(extra.data(), extra.size(), back));
+    uint32_t rng = 12345;
+    int decodedNoise = 0;
+    for (int i = 0; i < 2000; ++i) {
+        std::string b = bytes;
+        rng = rng * 1103515245u + 12345u;
+        b[(rng >> 8) % b.size()] = static_cast<char>(rng >> 24);
+        Message junk;
+        if (decode(b.data(), b.size(), junk)) {
+            ++decodedNoise;
+            CHECK(junk.room.players.size() <= static_cast<size_t>(kMaxPlayers));
+        }
+    }
+    CHECK(decodedNoise < 2000);
+    CHECK(clampUtf8("ab\xE2\x98\x85", 4) == "ab"); // never splits the star
+    Message hello;
+    hello.type = MsgType::Hello;
+    hello.version = 99;
+    hello.name = "x";
+    bytes = encode(hello);
+    CHECK(decode(bytes.data(), bytes.size(), back) && back.version == 99);
+    Message start;
+    start.type = MsgType::Start;
+    start.round = 3;
+    start.delayMs = 2500;
+    bytes = encode(start);
+    CHECK(decode(bytes.data(), bytes.size(), back) && back.round == 3 && back.delayMs == 2500);
+    bytes[2] = 2; // other protocol version
+    CHECK(!decode(bytes.data(), bytes.size(), back));
+
+    // Room rules.
+    Room r(1, "host");
+    CHECK(r.join(2, "a") && r.join(3, "") && !r.join(2, "again"));
+    CHECK(r.info().players[2].name == "Player 3");
+    CHECK(!r.canStart());
+    MapInfo map{std::string(32, 'b'), "T", "A", "V", 0};
+    CHECK(r.selectMap(map));
+    r.setReady(2, true, true);
+    CHECK(!r.canStart());
+    r.setReady(3, true, false); // no map: cannot be ready
+    CHECK(!r.info().find(3)->ready && !r.canStart());
+    r.setReady(3, true, true);
+    CHECK(r.canStart() && r.start() && r.info().round == 1 && r.info().phase == Phase::Playing);
+    CHECK(!r.selectMap(map)); // not during play
+    CHECK(r.join(4, "late") && r.info().find(4)->state == PlayerState::Idle);
+    LiveScore s;
+    s.score = 500;
+    r.score(2, s, PlayerState::Playing);
+    s.score = 900;
+    r.score(1, s, PlayerState::Finished);
+    r.score(4, s, PlayerState::Finished); // not in this round
+    CHECK(r.info().find(4)->score.score == 0);
+    s.score = 700;
+    r.score(3, s, PlayerState::Failed);
+    CHECK(r.info().phase == Phase::Playing);
+    r.leave(2); // the last player still playing leaves
+    CHECK(r.info().phase == Phase::Results);
+    auto st = r.standings();
+    CHECK(st.size() == 3 && st[0].id == 1 && st[1].id == 3 && st[2].id == 4);
+    r.backToLobby();
+    CHECK(r.info().phase == Phase::Lobby && !r.info().find(3)->ready);
+    for (uint16_t i = 5; i <= 9; ++i) CHECK(r.join(i, "p"));
+    CHECK(r.info().players.size() == 8 && !r.join(10, "full"));
+
+    // Sessions over a lossy network.
+    for (int drop : {0, 25}) {
+        netfake::Hub hub;
+        hub.dropPercent = drop;
+        const double slack = drop ? 4.0 : 1.0; // lost packets are resent, so allow more time
+        netfake::Link hl(hub, 1), al(hub, 2), bl(hub, 3);
+        Session host(hl, "Host"), a(al, "Alice"), b(bl, "Bob");
+        CHECK(host.isHost() && !a.isHost());
+        double now = 0;
+        auto run = [&](double ms) {
+            for (double end = now + ms; now < end; now += 16) {
+                host.update(now);
+                a.update(now);
+                b.update(now);
+            }
+        };
+        run(2000);
+        CHECK(a.joined() && b.joined());
+        CHECK(host.room().players.size() == 3 && a.room().players.size() == 3);
+        CHECK(host.selectMap(map));
+        run(500 * slack);
+        CHECK(a.room().map == map);
+        CHECK(!host.canStart());
+        if (!(a.room().map == map)) std::printf("  drop=%d map md5=%s\n", drop, a.room().map.md5.c_str());
+        a.setReady(true, true);
+        b.setReady(true, true);
+        run(1000 * slack);
+        CHECK(host.canStart());
+        CHECK(host.start(now, 3000));
+        double zh = 0, za = 0, zb = 0;
+        uint32_t rh = 0, ra = 0, rb = 0;
+        CHECK(host.takeStart(zh, rh) && rh == 1);
+        CHECK(!host.takeStart(zh, rh)); // once
+        bool gotA = false, gotB = false;
+        for (double end = now + 2500; now < end; now += 16) {
+            host.update(now);
+            a.update(now);
+            b.update(now);
+            if (!gotA) gotA = a.takeStart(za, ra);
+            if (!gotB) gotB = b.takeStart(zb, rb);
+        }
+        CHECK(gotA && gotB && ra == 1 && rb == 1);
+        // Everyone's time zero is the same moment (within a frame or two here).
+        CHECK(std::fabs(za - zh) < 40.0 && std::fabs(zb - zh) < 40.0);
+        LiveScore ls;
+        ls.score = 100;
+        for (int i = 0; i < 8; ++i) {
+            a.sendScore(ls, PlayerState::Playing, now); // the play screen sends a few times a second
+            run(300);
+        }
+        CHECK(host.room().find(2)->score.score == 100);
+        ls.score = 2000;
+        a.sendScore(ls, PlayerState::Finished, now, true);
+        ls.score = 3000;
+        b.sendScore(ls, PlayerState::Failed, now, true);
+        ls.score = 2500;
+        host.sendScore(ls, PlayerState::Finished, now, true);
+        run(3000);
+        CHECK(host.room().phase == Phase::Results);
+        CHECK(a.room().phase == Phase::Results);
+        CHECK(b.room().find(2) && b.room().find(2)->score.score == 2000);
+        if (a.room().phase != Phase::Results) std::printf("  drop=%d phase=%d\n", drop, (int)a.room().phase);
+        host.backToLobby();
+        run(500 * slack);
+        CHECK(b.room().phase == Phase::Lobby);
+        // A player whose console drops is removed; the host leaving closes the room.
+        bl.drop();
+        run(300);
+        CHECK(host.room().players.size() == 2);
+        host.leave();
+        run(1500);
+        CHECK(a.closed() || drop != 0); // the Leave packet itself may be lost...
+        run(Session::kTimeoutMs + 500);
+        CHECK(a.closed()); // ...then the timeout closes it
+    }
+    // A full room or another version is turned away.
+    {
+        netfake::Hub hub;
+        netfake::Link hl(hub, 1), al(hub, 2);
+        Session host(hl, "Host");
+        al.send(1, [] {
+            Message h;
+            h.type = MsgType::Hello;
+            h.version = 2;
+            h.name = "future";
+            return encode(h);
+        }());
+        Session a(al, "Alice");
+        host.update(0);
+        CHECK(host.room().players.size() == 1);
+        a.update(1);
+        CHECK(a.closed());
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc > 1) g_dataDir = argv[1];
     testParse();
@@ -1348,6 +1609,8 @@ int main(int argc, char** argv) {
     testStoryboard();
     testMp4();
     testSkinConfig();
+    testMd5();
+    testNetplay();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

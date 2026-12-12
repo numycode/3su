@@ -161,6 +161,9 @@ int main(int, char**) {
     static ui::PlayScreen play;
     static ui::ResultsScreen results;
     static ui::SettingsScreen settings;
+    static ui::LobbyScreen lobby;
+    static ui::Multiplayer multi;
+    ctx.multi = &multi;
 
     ui::ScreenId screen = ui::ScreenId::SongSelect;
     songSelect.enter(ctx);
@@ -170,13 +173,24 @@ int main(int, char**) {
     while (aptMainLoop() && screen != ui::ScreenId::Quit) {
         ui::FrameInput in = readFrameInput(wasTouching);
         ui::ScreenId next = screen;
+        multi.update(ctx.library); // keeps a multiplayer room alive on every screen
 
         switch (screen) {
         case ui::ScreenId::SongSelect: next = songSelect.update(ctx, in); break;
         case ui::ScreenId::Play: next = play.update(ctx, in); break;
         case ui::ScreenId::Results: next = results.update(ctx, in); break;
         case ui::ScreenId::Settings: next = settings.update(ctx, in); break;
+        case ui::ScreenId::Lobby: next = lobby.update(ctx, in); break;
         case ui::ScreenId::Quit: break;
+        }
+
+        // Song select choosing the room's map: the choice goes to the room.
+        if (ctx.multiPick && screen == ui::ScreenId::SongSelect &&
+            (next == ui::ScreenId::Play || next == ui::ScreenId::Lobby)) {
+            if (next == ui::ScreenId::Play && !multi.offerSong(ctx.library, ctx.selected, ctx.settings.mods))
+                ctx.message = "Cannot read that beatmap.";
+            ctx.multiPick = false;
+            next = ui::ScreenId::Lobby;
         }
 
         if (next != screen) {
@@ -192,12 +206,18 @@ int main(int, char**) {
                 if (!play.load(ctx, song, &error)) {
                     ctx.message = "Cannot play: " + error;
                     next = ui::ScreenId::SongSelect;
+                    if (ctx.multiPlay.active) {
+                        multi.reportScore(core::ScoreState{}, core::net::PlayerState::Quit, true);
+                        ctx.multiPlay.active = false;
+                        next = ui::ScreenId::Lobby;
+                    }
                 } else {
                     ctx.message.clear();
                 }
             }
             if (next == ui::ScreenId::SongSelect && screen != ui::ScreenId::Settings) songSelect.enter(ctx);
             if (next == ui::ScreenId::Settings) settings.enter(ctx);
+            if (next == ui::ScreenId::Lobby) lobby.enter(ctx);
             if (next == ui::ScreenId::Results) results.enter(ctx);
             screen = next;
             transitionTick = svcGetSystemTick();
@@ -210,6 +230,7 @@ int main(int, char**) {
         case ui::ScreenId::Play: play.draw(ctx); break;
         case ui::ScreenId::Results: results.draw(ctx); break;
         case ui::ScreenId::Settings: settings.draw(ctx); break;
+        case ui::ScreenId::Lobby: lobby.draw(ctx); break;
         case ui::ScreenId::Quit: break;
         }
         {
@@ -228,6 +249,7 @@ int main(int, char**) {
     }
 
     if (screen == ui::ScreenId::Play) play.leave(ctx);
+    multi.shutdown();
     ctx.settings.save();
     ctx.input.stop();
     ctx.music.close();

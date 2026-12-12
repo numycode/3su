@@ -10,6 +10,7 @@
 #include "gameplay.hpp"
 #include "input.hpp"
 #include "mod_select.hpp"
+#include "multiplayer.hpp"
 #include "skin_config.hpp"
 #include "storage.hpp"
 #include "storyboard_view.hpp"
@@ -17,7 +18,7 @@
 
 namespace ui {
 
-enum class ScreenId { SongSelect, Play, Results, Settings, Quit };
+enum class ScreenId { SongSelect, Play, Results, Settings, Lobby, Quit };
 
 struct Pointer {
     bool down = false;     // touched this frame (edge)
@@ -51,6 +52,34 @@ struct AppContext {
     PlayResult lastResult;
     std::string message;        // one-line error shown on song select
     double clockDriftMs = 0.0;  // audio position minus game clock at the last sync (perf overlay)
+
+    // Multiplayer.
+    Multiplayer* multi = nullptr;
+    bool multiPick = false;     // song select is choosing the room's map (host)
+    struct {
+        bool active = false;    // the current play is a multiplayer round
+        u64 zeroTick = 0;       // when the round's time zero is (everyone's at once)
+        uint32_t mods = 0;      // the room's mods
+    } multiPlay;
+};
+
+// Multiplayer scoreboard rows (lobby, results, and the play screen's HUD).
+void drawStandings(const core::net::RoomInfo& room, uint16_t selfId, float x, float y, float w, int maxRows,
+                   float alpha);
+
+class LobbyScreen {
+public:
+    void enter(AppContext& ctx);
+    ScreenId update(AppContext& ctx, const FrameInput& in);
+    void draw(AppContext& ctx);
+
+private:
+    enum class View { Menu, Searching, Rooms, Room };
+    View view_ = View::Menu;
+    int cursor_ = 0;
+    float scroll_ = 0.0f;
+    std::string message_;
+    std::string name_;
 };
 
 class SongSelectScreen {
@@ -138,6 +167,8 @@ private:
     core::Vec2 padCursor_;   // circle pad cursor, osu!px
     int padHeld_ = 0;        // click buttons held in circle pad cursor mode
     u64 padTick_ = 0;
+    bool multi_ = false;      // a multiplayer round: no pause, retry or skip
+    u64 quitAskTick_ = 0;     // START once asks, twice within 2 s leaves the round
     bool stylusDown_ = false;
     size_t soundedResults_ = 0; // results already given their hit sounds
     int soundCombo_ = 0;

@@ -38,6 +38,11 @@ Early. Today it has:
   sets, per-object and per-slider-edge banks, volumes and file names, as lazer reads
   them), then the skin's sounds, then the bundled CC BY-NC set (see Legal), then 3su's
   own synthesized sounds.
+- Local multiplayer over the 3DS's own wireless (no internet or access point): host a
+  room or join one nearby from song select (B). The host picks the map and mods; each
+  console finds the same beatmap by its MD5 hash, players get ready, and the round
+  starts on every console at the same moment. Live scores show during play, and
+  everyone's results show afterwards. Up to 8 players.
 - Skins, picked in Settings: Argon (the default, as in lazer), Argon Pro and Triangles,
   rebuilt in code after lazer's, and Classic (the legacy sprite skin). Each has its own
   hit circles and hit animation, approach circle, slider body, ball, follow circle, ticks,
@@ -192,7 +197,7 @@ resources/    third-party assets with their own licenses; osu-resources/ is pack
 5. Calibration: tap-along offset wizard, touch alignment, per-map offset.
 6. Skins: Argon's kiai flash and Triangles' moving triangles, follow circle animations,
    spinners per skin.
-7. Local multiplayer over UDS: lobby, map MD5 check, synced start, live scoreboard, results.
+7. Local multiplayer: spectating, host handover, chat.
 8. Online multiplayer through a small relay server, room codes.
 9. PC packer tool: `.osz` to a console-friendly pack (DSP-ADPCM audio, scaled images).
 10. Release builds: `.3dsx` and `.cia`.
