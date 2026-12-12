@@ -209,4 +209,14 @@ void blurRgb(RgbImage& img, int radius) {
     }
 }
 
+void tile565Raster(const uint16_t* src, int w, int h, int stride, int texW, int texH, uint16_t* out) {
+    w = std::min(w, texW);
+    h = std::min(h, texH);
+    // Whole 8x8 tiles at a time: the Morton index only depends on the low bits.
+    for (int y = 0; y < h; ++y) {
+        const uint16_t* row = src + static_cast<size_t>(y) * static_cast<size_t>(stride);
+        for (int x = 0; x < w; ++x) out[tiledIndex(x, y, texW)] = row[x];
+    }
+}
+
 } // namespace core

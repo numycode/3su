@@ -62,8 +62,10 @@ struct ExtractProgress {
 };
 
 struct ExtractOptions {
-    // Skip video files: the 3DS cannot play them and they are large.
+    // Skip video files: they are large, and only MP4/MOV (H.264) can play,
+    // on New 3DS models. keepMp4Videos keeps .mp4, .m4v and .mov files.
     bool skipVideos = true;
+    bool keepMp4Videos = false;
     // Read/write block size.
     size_t bufferBytes = 256 * 1024;
     // Called after every block written and after each file; return false to

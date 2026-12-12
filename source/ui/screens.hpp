@@ -12,6 +12,7 @@
 #include "mod_select.hpp"
 #include "storage.hpp"
 #include "storyboard_view.hpp"
+#include "video_view.hpp"
 
 namespace ui {
 
@@ -128,6 +129,7 @@ private:
     double comboPulse_ = -1e9;
     float bgDim_ = 0.7f;
     StoryboardView storyboard_;
+    VideoView video_;
     bool storyboardOn_ = false;
     bool passing() const;
     u64 loadTick_ = 0;

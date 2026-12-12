@@ -15,6 +15,7 @@ add_library(3su_core STATIC
     source/core/hitsounds.cpp
     source/core/image.cpp
     source/core/mods.cpp
+    source/core/mp4.cpp
     source/core/pcm.cpp
     source/core/score.cpp
     source/core/storyboard.cpp

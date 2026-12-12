@@ -65,11 +65,12 @@ struct ImportResult {
 // Extract every .osz in the songs folder into its own folder (through a
 // ".part" folder that is renamed when complete), then move the archive to
 // kImportedDir. Nothing is deleted. `progress` returns false to stop.
-ImportResult importArchives(const std::function<bool(const ImportProgress&)>& progress);
+// keepVideos: keep MP4/MOV background videos (for New 3DS video playback).
+ImportResult importArchives(const std::function<bool(const ImportProgress&)>& progress, bool keepVideos = false);
 bool hasArchivesToImport(); // any .osz waiting in the songs folder
 // Same, with explicit folders (used by the host tests).
 ImportResult importArchivesIn(const std::string& songsDir, const std::string& importedDir,
-                              const std::function<bool(const ImportProgress&)>& progress);
+                              const std::function<bool(const ImportProgress&)>& progress, bool keepVideos = false);
 
 struct Settings {
     int audioOffsetMs = 0; // positive: notes are judged later

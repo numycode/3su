@@ -49,6 +49,12 @@ Early. Today it has:
   blending, flips and storyboard samples, with lazer's pass/fail layer rule. Images are
   decoded on a worker thread within a texture budget. Trigger groups are not played yet.
   On/off in Settings.
+- Background videos on New 3DS models (MP4/MOV with H.264), decoded by the console's
+  hardware decoder on a worker thread and kept in step with the song, including after an
+  intro skip. Videos up to 1024 pixels a side are tried; ones bigger than 512 are scaled
+  down by the decoder. Old 3DS models, other formats and any decoder failure keep the
+  still background. On/off in Settings; `.osz` imports keep MP4/MOV videos only on a
+  New 3DS with video on.
 - Mods with lazer's rules and score multipliers: Easy (with two extra lives), No Fail,
   Half Time, Hard Rock (with the vertical flip), Sudden Death, Perfect, Double Time,
   Nightcore, Hidden, Relax and Autoplay, picked in a mod select overlay. DT and HT

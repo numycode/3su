@@ -27,6 +27,9 @@ int decodeScaleDenominator(int sw, int sh, int dw, int dh);
 // row 0 at the start, matching a citro2d subtexture with top = 1.
 void tileRgb565(const RgbImage& img, int texW, int texH, uint16_t* out);
 size_t tiledIndex(int x, int y, int texW);
+// The same for an already-RGB565 raster (w x h, `stride` pixels per row), as
+// a hardware video decoder writes it. Texels outside the image are left as is.
+void tile565Raster(const uint16_t* src, int w, int h, int stride, int texW, int texH, uint16_t* out);
 
 // Blur in place: three box blur passes each way (close to a Gaussian with
 // sigma about `radius`). Edges clamp. radius <= 0 leaves the image as is.

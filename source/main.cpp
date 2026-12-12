@@ -47,6 +47,7 @@ struct ImportJob {
     platform::ImportResult result;
     volatile bool cancel = false;
     volatile bool done = false;
+    bool keepVideos = false;
 };
 
 void importThread(void* arg) {
@@ -56,7 +57,7 @@ void importThread(void* arg) {
         job->progress = p;
         LightLock_Unlock(&job->lock);
         return !job->cancel;
-    });
+    }, job->keepVideos);
     job->done = true;
 }
 
@@ -64,6 +65,10 @@ void importWithProgress(ui::AppContext& ctx) {
     if (!platform::hasArchivesToImport()) return;
     static ImportJob job;
     LightLock_Init(&job.lock);
+    // Videos only play on New 3DS models, so other models never store them.
+    bool isNew3ds = false;
+    APT_CheckNew3DS(&isNew3ds);
+    job.keepVideos = isNew3ds && ctx.settings.showVideo;
     s32 prio = 0x30;
     svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
     Thread t = threadCreate(importThread, &job, 64 * 1024, std::min<s32>(prio + 1, 0x3F), -1, false);

@@ -285,12 +285,12 @@ bool hasArchivesToImport() {
     return found;
 }
 
-ImportResult importArchives(const std::function<bool(const ImportProgress&)>& progress) {
-    return importArchivesIn(kSongsDir, kImportedDir, progress);
+ImportResult importArchives(const std::function<bool(const ImportProgress&)>& progress, bool keepVideos) {
+    return importArchivesIn(kSongsDir, kImportedDir, progress, keepVideos);
 }
 
 ImportResult importArchivesIn(const std::string& songsDir, const std::string& importedDir,
-                              const std::function<bool(const ImportProgress&)>& progress) {
+                              const std::function<bool(const ImportProgress&)>& progress, bool keepVideos) {
     ImportResult result;
     std::vector<std::string> archives;
     if (DIR* root = opendir(songsDir.c_str())) {
@@ -324,6 +324,7 @@ ImportResult importArchivesIn(const std::string& songsDir, const std::string& im
         std::string zipPath = songsDir + "/" + file;
 
         core::ExtractOptions opt;
+        opt.keepMp4Videos = keepVideos;
         bool stopped = false;
         opt.progress = [&](const core::ExtractProgress& e) {
             p.file = e.files;

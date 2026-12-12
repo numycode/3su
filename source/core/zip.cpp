@@ -42,6 +42,16 @@ bool isVideo(const std::string& name) {
     return false;
 }
 
+bool isMp4Video(const std::string& name) {
+    std::string lower = name;
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    for (const char* ext : {".mp4", ".m4v", ".mov"}) {
+        size_t n = std::strlen(ext);
+        if (lower.size() >= n && lower.compare(lower.size() - n, n, ext) == 0) return true;
+    }
+    return false;
+}
+
 // Length of a valid UTF-8 sequence starting at s[i], or 0.
 size_t utf8Length(const std::string& s, size_t i) {
     unsigned char c = static_cast<unsigned char>(s[i]);
@@ -322,7 +332,7 @@ bool extractArchive(const std::string& zipPath, const std::string& destDir,
     ExtractProgress p;
     for (const auto& e : zip.entries()) {
         if (e.isDirectory()) continue;
-        if (options.skipVideos && isVideo(e.name)) continue;
+        if (options.skipVideos && isVideo(e.name) && !(options.keepMp4Videos && isMp4Video(e.name))) continue;
         files.push_back(&e);
         if (!sanitizeArchivePath(e.name).empty()) p.totalBytes += e.size;
     }

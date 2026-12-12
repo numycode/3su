@@ -192,6 +192,14 @@ bool PlayScreen::load(AppContext& ctx, const platform::SongEntry& song, std::str
     backgrounds().setBlur(static_cast<int>(ctx.settings.backgroundBlurPercent * 8 / 100.0f + 0.5f));
     backgrounds().show(song.backgroundPath());
     bgDim_ = 0.45f; // eases from the song select dim
+    // The background video (New 3DS only; anything else keeps the still image).
+    video_.close();
+    if (ctx.settings.showVideo) {
+        core::Storyboard events;
+        core::parseStoryboard(text, events, map_.formatVersion);
+        if (!events.videoPath.empty() && events.videoPath.find("..") == std::string::npos)
+            video_.open(song.folder + "/" + events.videoPath, events.videoOffset);
+    }
     storyboardOn_ = ctx.settings.showStoryboard;
     if (storyboardOn_) storyboard_.load(song.folder, text, map_.formatVersion);
     else storyboard_.unload();
@@ -241,6 +249,7 @@ bool PlayScreen::passing() const { return game_.score().health >= 0.5; } // laze
 void PlayScreen::leave(AppContext& ctx, bool keepMusic) {
     ctx.input.stop();
     storyboard_.unload();
+    video_.close();
     backgrounds().setBlur(0);
     // After a clear the track keeps playing into results and song select, like lazer.
     if (!keepMusic) ctx.music.close();
@@ -535,6 +544,7 @@ void PlayScreen::draw(AppContext& ctx) {
     float target = inBreak ? std::max(0.0f, dim - 0.3f) : dim;
     bgDim_ += (target - bgDim_) * 0.08f;
     if (storyboardOn_) storyboard_.prepare();
+    video_.update(now_);
     beginTop(theme::background);
     drawHud(ctx);
     beginBottom(theme::background);
@@ -703,6 +713,7 @@ void PlayScreen::drawHud(AppContext& ctx) {
     const bool sb = storyboardOn_ && storyboard_.hasSprites();
     if (!(sb && storyboard_.replacesBackground(song_ ? song_->backgroundPath() : std::string())))
         backgrounds().drawTop(bgDim_);
+    video_.draw(bgDim_); // over the background, under the storyboard, as in lazer
     if (sb) {
         storyboard_.drawLayers(now_, passing(), bgDim_);
         // The playfield is on the other screen, so the Overlay layer (above

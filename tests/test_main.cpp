@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
@@ -21,6 +22,7 @@
 #include "zip.hpp"
 #include "storyboard.hpp"
 #include "easing.hpp"
+#include "mp4.hpp"
 
 #include <sys/stat.h>
 #include <cerrno>
@@ -615,6 +617,14 @@ void testZip() {
     std::FILE* video = std::fopen((dest + "/video.mp4").c_str(), "rb");
     CHECK(video == nullptr);
     if (video) std::fclose(video);
+    // Asked to keep MP4 videos, the same archive extracts one more file.
+    std::string dest2 = std::string(dir) + "/set2";
+    core::ExtractOptions keep;
+    keep.keepMp4Videos = true;
+    CHECK(core::extractArchive(g_dataDir + "/test_set.osz", dest2, makeDir, keep, &err));
+    video = std::fopen((dest2 + "/video.mp4").c_str(), "rb");
+    CHECK(video != nullptr);
+    if (video) std::fclose(video);
 
     // A file that is not a zip.
     CHECK(!zip.open(g_dataDir + "/test_map.osu", &err));
@@ -978,6 +988,19 @@ void testImage() {
     CHECK(bl.rgba[8] == 10 && bl.rgba[11] == 0);
 }
 
+void testTile565() {
+    std::printf("tile 565\n");
+    std::vector<uint16_t> src(10 * 3);
+    for (size_t i = 0; i < src.size(); ++i) src[i] = static_cast<uint16_t>(i + 1);
+    std::vector<uint16_t> tex(16 * 8, 0xBEEF);
+    core::tile565Raster(src.data(), 9, 3, 10, 16, 8, tex.data()); // stride 10, only 9 used
+    CHECK(tex[core::tiledIndex(0, 0, 16)] == 1);
+    CHECK(tex[core::tiledIndex(8, 0, 16)] == 9);
+    CHECK(tex[core::tiledIndex(8, 2, 16)] == 29);
+    CHECK(tex[core::tiledIndex(9, 0, 16)] == 0xBEEF); // column 9 is past the width
+    CHECK(tex[core::tiledIndex(0, 3, 16)] == 0xBEEF);
+}
+
 void testBlur() {
     std::printf("blur\n");
     core::RgbImage img;
@@ -1137,6 +1160,69 @@ void testStoryboard() {
     CHECK(!big.sprites.empty() && big.sprites[0].endTime == 10.0 * 1000000);
 }
 
+core::Mp4Read memoryReader(const std::string& bytes) {
+    return [&bytes](uint64_t off, void* buf, size_t n) {
+        if (off > bytes.size() || n > bytes.size() - off) return false;
+        std::memcpy(buf, bytes.data() + off, n);
+        return true;
+    };
+}
+
+void testMp4() {
+    std::printf("mp4\n");
+    // Expected values are what ffprobe reports for these files.
+    std::string base = readFile(g_dataDir + "/video_baseline.mp4");
+    core::Mp4Video v;
+    std::string err;
+    CHECK(core::parseMp4(memoryReader(base), base.size(), v, &err));
+    if (!err.empty()) std::printf("  %s\n", err.c_str());
+    CHECK(v.width == 64 && v.height == 48 && v.nalLengthSize == 4);
+    CHECK(v.sps.size() == 1 && v.pps.size() == 1 && !v.sps.empty() && (v.sps[0][0] & 0x1F) == 7);
+    CHECK(v.samples.size() == 10);
+    if (v.samples.size() == 10) {
+        CHECK(v.samples[0].offset == 48 && v.samples[0].size == 1341 && v.samples[0].keyframe);
+        CHECK(v.samples[1].offset == 1389 && v.samples[1].size == 89 && !v.samples[1].keyframe);
+        CHECK(v.samples[5].keyframe && v.samples[5].offset == 1804);
+        CHECK(std::fabs(v.samples[3].ptsMs - 300.0) < 0.01 && std::fabs(v.samples[3].dtsMs - 300.0) < 0.01);
+        CHECK(core::keyframeBefore(v, 450.0) == 0 && core::keyframeBefore(v, 700.0) == 5);
+        // Each sample is a run of length-prefixed NAL units that fills it.
+        auto nals = core::splitNalUnits(reinterpret_cast<const uint8_t*>(base.data() + v.samples[0].offset),
+                                        v.samples[0].size, v.nalLengthSize);
+        size_t covered = 0;
+        bool idr = false;
+        for (auto& [o, n] : nals) {
+            covered += n + 4;
+            idr = idr || (static_cast<uint8_t>(base[v.samples[0].offset + o]) & 0x1F) == 5;
+        }
+        CHECK(!nals.empty() && covered == v.samples[0].size && idr);
+    }
+    CHECK(std::fabs(v.durationMs - 1000.0) < 1.0);
+
+    std::string bf = readFile(g_dataDir + "/video_bframes.mp4");
+    CHECK(core::parseMp4(memoryReader(bf), bf.size(), v, &err));
+    CHECK(v.samples.size() == 10);
+    if (v.samples.size() == 10) {
+        // B-frames: decode order differs from presentation order; the edit
+        // list moves the first frame to 0.
+        CHECK(std::fabs(v.samples[0].ptsMs) < 0.01 && std::fabs(v.samples[0].dtsMs + 200.0) < 0.01);
+        CHECK(std::fabs(v.samples[1].ptsMs - 300.0) < 0.01 && std::fabs(v.samples[2].ptsMs - 100.0) < 0.01);
+        CHECK(v.samples[2].offset == 1592 && v.samples[2].size == 12);
+        auto order = core::presentationTimes(v);
+        bool sorted = true;
+        for (size_t i = 0; i < order.size(); ++i) sorted = sorted && std::fabs(order[i] - 100.0 * static_cast<double>(i)) < 0.01;
+        CHECK(sorted);
+    }
+
+    // Broken input is refused, not trusted.
+    CHECK(!core::parseMp4(memoryReader(base), 100, v, &err));
+    std::string cut = base.substr(0, base.size() / 2);
+    CHECK(!core::parseMp4(memoryReader(cut), cut.size(), v, &err) || v.samples.empty());
+    std::string junk(64, '\xff');
+    CHECK(!core::parseMp4(memoryReader(junk), junk.size(), v, &err));
+    const uint8_t badNal[] = {0, 0, 0, 9, 1, 2};
+    CHECK(core::splitNalUnits(badNal, sizeof(badNal), 4).empty());
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1174,8 +1260,10 @@ int main(int argc, char** argv) {
     testImage();
     testBundledSounds();
     testBlur();
+    testTile565();
     testEasing();
     testStoryboard();
+    testMp4();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }
