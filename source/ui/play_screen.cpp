@@ -107,6 +107,33 @@ void drawSliderBody(const core::HitObject& o, float r, Rgba combo, float alpha, 
     }
 }
 
+// Legacy slider ball (LegacySliderBall): a dark base, the sliderb frames
+// tinted with the combo colour (the default skin allows ball tint), turned
+// to face the direction of travel and animated faster on faster sliders,
+// and the shine added on top. Base and shine do not turn.
+void drawSkinnedBall(const core::HitObject& o, double t, core::Vec2 ball, float r, Rgba combo) {
+    const Skin& sk = skin();
+    const float u = skinUnit(r);
+    // Direction of travel, from a point a little further along.
+    core::Vec2 ahead = toScreen(core::sliderBallPosition(o, std::min(o.endTime, t + 8.0)));
+    core::Vec2 behind = toScreen(core::sliderBallPosition(o, std::max(o.time, t - 8.0)));
+    core::Vec2 dir = ahead - behind;
+    float angle = (dir.x * dir.x + dir.y * dir.y) > 1e-6f ? std::atan2(dir.y, dir.x) : 0.0f;
+    constexpr double kSixtyFrame = 1000.0 / 60.0;
+    double delay = std::max(kSixtyFrame, o.velocity > 0.0 ? 0.15 / o.velocity * kSixtyFrame : kSixtyFrame);
+    int frames = std::max(1, sk.sliderBallFrames());
+    int frame = static_cast<int>(std::max(0.0, t - o.time) / delay) % frames;
+
+    sk.draw(Sprite::SliderBallNd, ball.x, ball.y, u, Rgba(5 / 255.0f, 5 / 255.0f, 5 / 255.0f, 1));
+    sk.draw(static_cast<Sprite>(static_cast<int>(Sprite::SliderBall) + frame), ball.x, ball.y, u, combo.withAlpha(1),
+            angle);
+    if (sk.has(Sprite::SliderBallSpec)) {
+        setAdditive(true);
+        sk.draw(Sprite::SliderBallSpec, ball.x, ball.y, u, Rgba(1, 1, 1, 1));
+        setAdditive(false);
+    }
+}
+
 void drawApproach(core::Vec2 s, float r, float scale, Rgba c) {
     if (skin().has(Sprite::ApproachCircle)) {
         skin().draw(Sprite::ApproachCircle, s.x, s.y, skinUnit(r) * scale, c);
@@ -588,7 +615,7 @@ void PlayScreen::drawPlayfield(AppContext&) {
                 core::Vec2 ball = toScreen(core::sliderBallPosition(o, t));
                 const Skin& sk = skin();
                 if (sk.has(Sprite::SliderBall)) {
-                    sk.draw(Sprite::SliderBall, ball.x, ball.y, skinUnit(r), mix(combo, Rgba(1, 1, 1, 1), 0.25f));
+                    drawSkinnedBall(o, t, ball, r, combo);
                     if (s.tracking && sk.has(Sprite::FollowCircle))
                         sk.draw(Sprite::FollowCircle, ball.x, ball.y, skinUnit(r), Rgba(1, 1, 1, 1));
                     else if (s.tracking)

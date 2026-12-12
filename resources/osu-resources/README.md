@@ -36,5 +36,6 @@ fall back to 3su's own synthesized sounds.
 | `Samples/Results/rank-impact-pass.wav`, `rank-impact-fail.wav` | Rank appearing on the results screen |
 | `Skins/Legacy/hitcircle@2x.png`, `hitcircleoverlay@2x.png`, `approachcircle@2x.png` | Hit circles and approach circles |
 | `Skins/Legacy/default-0@2x.png` … `default-9@2x.png` | Combo numbers |
-| `Skins/Legacy/sliderb0@2x.png`, `sliderfollowcircle@2x.png`, `sliderscorepoint@2x.png`, `reversearrow@2x.png` | Slider ball, follow circle, ticks, repeat arrows |
+| `Skins/Legacy/sliderb0@2x.png` … `sliderb9@2x.png`, `sliderb-nd@2x.png`, `sliderb-spec@2x.png` | Slider ball (animation frames, base, shine) |
+| `Skins/Legacy/sliderfollowcircle@2x.png`, `sliderscorepoint@2x.png`, `reversearrow@2x.png` | Follow circle, ticks, repeat arrows |
 | `Skins/Legacy/cursor@2x.png` | Cursor |

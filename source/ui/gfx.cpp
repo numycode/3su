@@ -196,6 +196,12 @@ void image(const C2D_Image& img, float x, float y, float alpha, float dim, float
     g_vertices += 6;
 }
 
+void setAdditive(bool on) {
+    C2D_Flush(); // the blend mode applies to whole batches
+    GPU_BLENDFACTOR dst = on ? GPU_ONE : GPU_ONE_MINUS_SRC_ALPHA;
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, dst, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
+}
+
 void sprite(const C2D_Image& img, float cx, float cy, float w, float h, float angle, Rgba c) {
     if (c.a <= 0.0f || w <= 0.0f || h <= 0.0f) return;
     C2D_ImageTint tint;

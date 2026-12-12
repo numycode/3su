@@ -21,15 +21,21 @@ constexpr size_t kMaxPixels = 1024u * 1024u;
 struct Def {
     const char* name;
     int maxSide; // texture budget: about the largest size it is drawn at
+    const char* altName = nullptr; // tried when `name` is missing
 };
 
-const Def kDefs[static_cast<int>(Sprite::Count)] = {
-    {"hitcircle", 64},       {"hitcircleoverlay", 64}, {"approachcircle", 128}, {"sliderb0", 64},
+const Def kDefs[] = {
+    {"hitcircle", 64},       {"hitcircleoverlay", 64}, {"approachcircle", 128},
+    {"sliderb0", 64, "sliderb"}, {"sliderb1", 64}, {"sliderb2", 64}, {"sliderb3", 64}, {"sliderb4", 64},
+    {"sliderb5", 64},        {"sliderb6", 64},         {"sliderb7", 64},        {"sliderb8", 64},
+    {"sliderb9", 64},        {"sliderb-nd", 64},       {"sliderb-spec", 64},
     {"sliderfollowcircle", 128}, {"sliderscorepoint", 16}, {"reversearrow", 64}, {"cursor", 64},
     {"default-0", 32},       {"default-1", 32},        {"default-2", 32},       {"default-3", 32},
     {"default-4", 32},       {"default-5", 32},        {"default-6", 32},       {"default-7", 32},
     {"default-8", 32},       {"default-9", 32},
 };
+
+static_assert(sizeof(kDefs) / sizeof(kDefs[0]) == static_cast<size_t>(Sprite::Count), "one Def per Sprite");
 
 bool readFile(const std::string& path, std::vector<unsigned char>& out) {
     FILE* f = std::fopen(path.c_str(), "rb");
@@ -95,7 +101,9 @@ void Skin::load() {
         Entry& e = entries_[i];
         core::RgbaImage img;
         float legacyScale = 1.0f;
-        if (!loadSprite(kDefs[i].name, img, legacyScale)) continue;
+        if (!loadSprite(kDefs[i].name, img, legacyScale) &&
+            !(kDefs[i].altName && loadSprite(kDefs[i].altName, img, legacyScale)))
+            continue;
         e.legacyW = static_cast<float>(img.width) * legacyScale;
         e.legacyH = static_cast<float>(img.height) * legacyScale;
         img = core::shrinkRgba(img, kDefs[i].maxSide);
@@ -125,6 +133,12 @@ void Skin::unload() {
 }
 
 bool Skin::has(Sprite s) const { return entries_[static_cast<int>(s)].ok; }
+
+int Skin::sliderBallFrames() const {
+    int n = 0;
+    while (n < 10 && entries_[static_cast<int>(Sprite::SliderBall) + n].ok) ++n;
+    return n;
+}
 
 void Skin::draw(Sprite s, float x, float y, float unit, Rgba tint, float angle) const {
     const Entry& e = entries_[static_cast<int>(s)];

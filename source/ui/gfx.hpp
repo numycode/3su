@@ -82,6 +82,8 @@ void image(const C2D_Image& img, float x, float y, float alpha = 1.0f, float dim
 // Centred at (cx, cy), drawn w x h, rotated by `angle` (radians), colour
 // multiplied by `c` (c.a is the opacity).
 void sprite(const C2D_Image& img, float cx, float cy, float w, float h, float angle, Rgba c);
+// Additive blending for what is drawn until setAdditive(false).
+void setAdditive(bool on);
 
 // Text (system font). `align`: 0 left, 1 centre, 2 right. y is the top edge.
 enum class Align { Left, Center, Right };

@@ -15,7 +15,10 @@ enum class Sprite {
     HitCircle,
     HitCircleOverlay,
     ApproachCircle,
-    SliderBall,
+    SliderBall, // frame 0; SliderBall + n for frames 0..9 (sliderb0..9)
+    SliderBallLast = SliderBall + 9,
+    SliderBallNd,   // dark base under the ball
+    SliderBallSpec, // shine, drawn additively over the ball
     FollowCircle,
     SliderTick,
     ReverseArrow,
@@ -35,6 +38,8 @@ public:
     void draw(Sprite s, float x, float y, float unit, Rgba tint, float angle = 0.0f) const;
     // Combo number from the default-N digits, `unit` as above.
     bool drawNumber(int n, float x, float y, float unit, Rgba tint) const;
+    // Animation frames present from SliderBall on (0 if none).
+    int sliderBallFrames() const;
 
 private:
     struct Entry {
