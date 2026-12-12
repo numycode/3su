@@ -14,6 +14,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "hitsounds.hpp"
 #include "image.hpp"
 #include "storyboard.hpp"
 
@@ -31,7 +32,9 @@ public:
     void prepare();
     // Play storyboard samples between the last call and `time` (no sound on a seek back).
     void playSamples(double time, bool passing);
-    void resetSamples(double time);
+    void resetSamples(double time); // also forgets fired triggers
+    // A scored hit at `time` and the samples it played (HitObjectHit and HitSound triggers).
+    void hitTriggers(double time, const std::vector<core::SampleRequest>& samples);
 
     // Layers below the HUD (Background, Fail or Pass, Foreground), or the
     // Overlay layer above it. `dim` darkens like the background dim.
@@ -77,6 +80,7 @@ private:
     bool samplesPreloaded_ = false;
     size_t sampleIndex_ = 0;
     double lastSampleTime_ = -1e18;
+    bool lastPassing_ = true; // lazer starts passing
 };
 
 } // namespace ui

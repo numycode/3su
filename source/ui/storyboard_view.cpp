@@ -207,6 +207,14 @@ void StoryboardView::resetSamples(double time) {
     if (parsed_)
         while (sampleIndex_ < sb_.samples.size() && sb_.samples[sampleIndex_].time < time) ++sampleIndex_;
     lastSampleTime_ = time;
+    lastPassing_ = true;
+    if (parsed_) core::clearFiredTriggers(sb_);
+}
+
+void StoryboardView::hitTriggers(double time, const std::vector<core::SampleRequest>& samples) {
+    if (!parsed_) return;
+    core::fireTriggers(sb_, "HitObjectHit", time);
+    if (!samples.empty()) core::fireHitSoundTriggers(sb_, samples, time);
 }
 
 void StoryboardView::playSamples(double time, bool passing) {
@@ -215,6 +223,8 @@ void StoryboardView::playSamples(double time, bool passing) {
         resetSamples(time);
         return;
     }
+    if (passing != lastPassing_) core::fireTriggers(sb_, passing ? "Passing" : "Failing", time);
+    lastPassing_ = passing;
     auto& sfx = platform::Sfx::get();
     while (sampleIndex_ < sb_.samples.size() && sb_.samples[sampleIndex_].time <= time) {
         const core::SbSample& s = sb_.samples[sampleIndex_++];

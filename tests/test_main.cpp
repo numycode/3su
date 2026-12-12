@@ -1180,7 +1180,8 @@ void testStoryboard() {
     CHECK(core::evaluate(loop, 1450).alpha > 0.4f);
 
     const core::SbSprite& trig = sb.sprites[3];
-    CHECK(trig.tracks.alpha.cmds.size() == 1); // trigger commands are skipped
+    CHECK(trig.tracks.alpha.cmds.size() == 1); // trigger commands stay out of the sprite's own tracks
+    CHECK(trig.triggers.size() == 1 && trig.triggers[0].name == "HitSoundClap" && trig.triggers[0].end == 5000);
     const core::SbSprite& lead = sb.sprites[4];
     CHECK(lead.startTime == 3000.0); // leading 0 -> 0 fade does not start its life
 
@@ -1204,6 +1205,53 @@ void testStoryboard() {
     core::finalizeStoryboard(big);
     CHECK(!big.sprites.empty() && big.sprites[0].tracks.alpha.cmds.size() <= 20000);
     CHECK(!big.sprites.empty() && big.sprites[0].endTime == 10.0 * 1000000);
+
+    // Trigger groups (lazer's StoryboardTriggerController).
+    core::Storyboard tg;
+    core::parseStoryboard("[Events]\nSprite,Foreground,Centre,a.png,0,0\n F,0,0,10000,1\n T,Failing\n  F,0,0,100,0.5\n"
+                          " T,HitObjectHit,1000,2000\n  F,0,0,100,1,0\n F,0,3000,3000,0.8\n",
+                          tg);
+    core::finalizeStoryboard(tg);
+    CHECK(tg.sprites.size() == 1);
+    if (tg.sprites.size() == 1) {
+        core::SbSprite& s = tg.sprites[0];
+        CHECK(s.triggers.size() == 2 && s.tracks.alpha.cmds.size() == 2);
+        CHECK_NEAR(core::evaluate(s, 500).alpha, 1.0f, 1e-6);
+        core::fireTriggers(tg, "HitObjectHit", 500); // before its range: nothing
+        core::fireTriggers(tg, "HitObjectHit", 1500);
+        CHECK(s.fired.size() == 1);
+        CHECK_NEAR(core::evaluate(s, 1400).alpha, 1.0f, 1e-6); // not fired yet at 1400
+        CHECK_NEAR(core::evaluate(s, 1550).alpha, 0.5f, 1e-5);   // halfway through its fade
+        CHECK_NEAR(core::evaluate(s, 2500).alpha, 0.0f, 1e-6);   // holds the end value
+        CHECK_NEAR(core::evaluate(s, 3500).alpha, 0.8f, 1e-6);   // a later sprite command takes over
+        core::fireTriggers(tg, "Failing", 4000);
+        CHECK_NEAR(core::evaluate(s, 4200).alpha, 0.5f, 1e-6);
+        for (int i = 0; i < 20; ++i) core::fireTriggers(tg, "Failing", 5000 + i);
+        CHECK(s.fired.size() <= 8);
+        core::clearFiredTriggers(tg);
+        CHECK(s.fired.empty() && std::fabs(core::evaluate(s, 4200).alpha - 0.8f) < 1e-6);
+    }
+    // HitSound trigger names against played samples.
+    auto req = [](const char* name, int index) {
+        core::SampleRequest r;
+        r.name = name;
+        r.index = index;
+        return r;
+    };
+    std::vector<core::SampleRequest> softClap = {req("soft-hitnormal", 1), req("drum-hitclap", 1)};
+    CHECK(core::hitSoundTriggerMatches("HitSound", softClap));
+    CHECK(core::hitSoundTriggerMatches("HitSoundClap", softClap));
+    CHECK(core::hitSoundTriggerMatches("hitsoundsoft", softClap));
+    CHECK(!core::hitSoundTriggerMatches("HitSoundNormal", softClap));
+    CHECK(!core::hitSoundTriggerMatches("HitSoundWhistle", softClap));
+    CHECK(core::hitSoundTriggerMatches("HitSoundDrumClap", softClap));     // one bank: the addition's
+    CHECK(!core::hitSoundTriggerMatches("HitSoundSoftClap", softClap));
+    CHECK(core::hitSoundTriggerMatches("HitSoundSoftDrumClap", softClap)); // normal bank, addition bank
+    CHECK(core::hitSoundTriggerMatches("HitSoundAllDrum", softClap));
+    CHECK(!core::hitSoundTriggerMatches("HitSoundClap2", softClap));
+    CHECK(core::hitSoundTriggerMatches("HitSoundClap2", {req("soft-hitnormal", 2), req("soft-hitclap", 2)}));
+    CHECK(!core::hitSoundTriggerMatches("HitSoundClapX", softClap));
+    CHECK(!core::hitSoundTriggerMatches("Passing", softClap));
 }
 
 core::Mp4Read memoryReader(const std::string& bytes) {

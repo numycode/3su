@@ -213,8 +213,10 @@ void PlayScreen::playHitSounds() {
                    r.type != core::HitResult::IgnoreMiss && r.type != core::HitResult::LargeTickMiss;
         if (!hit) continue;
         float pan = static_cast<float>((o.pos.x / 512.0 - 0.5) * 0.6);
+        std::vector<core::SampleRequest> played;
         auto playAll = [&](int edge) {
-            for (const auto& req : core::hitSamples(map_, o, edge)) sfx.play(req, pan);
+            played = core::hitSamples(map_, o, edge);
+            for (const auto& req : played) sfx.play(req, pan);
         };
         switch (r.kind) {
         case core::JudgedKind::Circle:
@@ -230,6 +232,8 @@ void PlayScreen::playHitSounds() {
         case core::JudgedKind::SpinnerBonusTick: sfx.play("spinnerbonus", 1.0f, pan); break;
         default: break;
         }
+        // Storyboard triggers: HitObjectHit on every hit (ticks too), HitSound on its samples.
+        if (storyboardOn_) storyboard_.hitTriggers(r.time, played);
     }
     int combo = game_.score().combo;
     if (combo == 0 && soundCombo_ > 20) sfx.play("combobreak");

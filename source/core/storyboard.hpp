@@ -6,7 +6,8 @@
 // Parsing and command semantics are ported from osu!lazer's
 // LegacyStoryboardDecoder, StoryboardSprite and StoryboardCommandGroup /
 // StoryboardLoopingGroup (MIT, ppy Pty Ltd); see THIRD_PARTY_NOTICES.md.
-// Trigger groups (T) are parsed and skipped: their commands never run.
+// Trigger groups (T) run when gameplay fires them (StoryboardTriggerController):
+// Passing, Failing, HitObjectHit and HitSound... triggers.
 
 #include <cstdint>
 #include <string>
@@ -66,6 +67,15 @@ struct SbSprite {
     };
     std::vector<Loop> loops; // emptied by finalizeStoryboard
 
+    struct Trigger {
+        std::string name;                  // "Passing", "HitSoundClap", ...
+        double start = -1e300, end = 1e300; // when it can fire
+        SbTracks tracks;                   // times relative to when it fires
+    };
+    std::vector<Trigger> triggers;
+    // Runtime: the latest firings, oldest first (trigger index, time).
+    std::vector<std::pair<uint16_t, double>> fired;
+
     double startTime = 0, endTime = 0; // when it can be visible (lazer's StartTime / EndTimeForDisplay)
     double animStart = 0;              // earliest command: where the animation starts
 
@@ -107,8 +117,20 @@ void parseStoryboard(const std::string& text, Storyboard& sb, int formatVersion 
 // start and end times and sorts samples.
 void finalizeStoryboard(Storyboard& sb);
 
+// Fire triggers at `time` (only within each trigger's own time range).
+// kind: "Passing", "Failing" or "HitObjectHit".
+void fireTriggers(Storyboard& sb, const char* kind, double time);
+// HitSound triggers, for the samples one hit played.
+struct SampleRequest;
+void fireHitSoundTriggers(Storyboard& sb, const std::vector<SampleRequest>& samples, double time);
+// Whether a HitSound trigger name matches these samples (lazer's
+// HitSampleTriggerDefinition). False for names that are not HitSound ones.
+bool hitSoundTriggerMatches(const std::string& name, const std::vector<SampleRequest>& samples);
+void clearFiredTriggers(Storyboard& sb); // on restart
+
 // The sprite's state at `time`. Before a property's first command the first
-// command's start value applies.
+// command's start value applies. A fired trigger's commands take over a
+// property from when they start until a later sprite command starts.
 SbState evaluate(const SbSprite& s, double time);
 
 // The animation frame shown at `time` (0 for plain sprites).

@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
 
 #include "easing.hpp"
+#include "hitsounds.hpp"
 
 namespace core {
 namespace {
@@ -373,8 +375,25 @@ void parseStoryboard(const std::string& text, Storyboard& sb, int formatVersion)
         }
         std::string type = trim(f[0]);
         if (type == "T") {
-            group = nullptr; // trigger groups are not played
-            inTrigger = true;
+            // T,name[,start[,end[,group]]] (lazer's decoder; the group number is unused)
+            SbSprite::Trigger trig;
+            if (f.size() < 2) {
+                group = nullptr;
+                inTrigger = true;
+                continue;
+            }
+            trig.name = trim(f[1]);
+            double v;
+            if (f.size() > 2 && toDouble(f[2], v)) trig.start = v;
+            if (f.size() > 3 && toDouble(f[3], v)) trig.end = v;
+            if (sprite->triggers.size() >= 64) { // shortcut: cap per sprite, raise if real maps need more
+                group = nullptr;
+                inTrigger = true;
+                continue;
+            }
+            sprite->triggers.push_back(std::move(trig));
+            group = &sprite->triggers.back().tracks;
+            inTrigger = false;
             continue;
         }
         if (type == "L") {
@@ -398,6 +417,7 @@ void parseStoryboard(const std::string& text, Storyboard& sb, int formatVersion)
 void finalizeStoryboard(Storyboard& sb) {
     for (SbSprite& s : sb.sprites) {
         forEachTrack(s.tracks, [](auto& t) { sortTrack(t); });
+        for (auto& trig : s.triggers) forEachTrack(trig.tracks, [](auto& t) { sortTrack(t); });
 
         // Lifetime start, as lazer's StoryboardSprite.StartTime: skip leading
         // invisible alpha commands (0 -> 0) when the first alpha starts at 0.
@@ -465,22 +485,138 @@ void finalizeStoryboard(Storyboard& sb) {
     std::stable_sort(sb.samples.begin(), sb.samples.end(), [](const SbSample& a, const SbSample& b) { return a.time < b.time; });
 }
 
+namespace {
+
+// The newest fired trigger with commands for this property owns it from
+// its first command on, until a sprite command starts after that (lazer
+// adds the trigger's transforms later, so they win while they run).
+template <typename T, typename Eval>
+T propertyAt(const SbSprite& s, SbTrack<T> SbTracks::*member, double time, Eval eval) {
+    for (auto it = s.fired.rbegin(); it != s.fired.rend(); ++it) {
+        const SbTrack<T>& tt = s.triggers[it->first].tracks.*member;
+        if (tt.empty()) continue;
+        double begin = it->second + tt.cmds.front().start;
+        if (time < begin) continue;
+        const auto& base = (s.tracks.*member).cmds;
+        auto next = std::upper_bound(base.begin(), base.end(), begin,
+                                     [](double v, const SbCommand<T>& c) { return v < c.start; });
+        if (next != base.end() && next->start <= time) break; // the sprite's own command took over again
+        return eval(tt, time - it->second);
+    }
+    return eval(s.tracks.*member, time);
+}
+
+void fire(SbSprite& s, size_t index, double time) {
+    // shortcut: only the 8 latest firings are kept per sprite; enough while
+    // trigger commands are short, raise if long ones overlap a lot.
+    if (s.fired.size() >= 8) s.fired.erase(s.fired.begin());
+    s.fired.push_back({static_cast<uint16_t>(index), time});
+}
+
+bool equalsNoCase(const std::string& a, size_t pos, const char* word) {
+    size_t n = std::strlen(word);
+    if (a.size() - pos < n) return false;
+    for (size_t i = 0; i < n; ++i)
+        if (std::tolower(static_cast<unsigned char>(a[pos + i])) != std::tolower(static_cast<unsigned char>(word[i])))
+            return false;
+    return true;
+}
+
+} // namespace
+
 SbState evaluate(const SbSprite& s, double time) {
     SbState st;
-    const SbTracks& t = s.tracks;
-    st.x = valueAt(t.mx, time, s.x);
-    st.y = valueAt(t.my, time, s.y);
-    float uniform = valueAt(t.scale, time, 1.0f);
-    SbVec v = valueAt(t.vscale, time, SbVec{1, 1});
+    auto val = [&](auto member, auto fallback) {
+        return propertyAt(s, member, time, [&](const auto& track, double t) { return valueAt(track, t, fallback); });
+    };
+    auto flag = [&](SbTrack<bool> SbTracks::*member) {
+        return propertyAt(s, member, time, [](const SbTrack<bool>& track, double t) { return flagAt(track, t); });
+    };
+    st.x = val(&SbTracks::mx, s.x);
+    st.y = val(&SbTracks::my, s.y);
+    float uniform = val(&SbTracks::scale, 1.0f);
+    SbVec v = val(&SbTracks::vscale, SbVec{1, 1});
     st.scaleX = uniform * v.x;
     st.scaleY = uniform * v.y;
-    st.rotation = valueAt(t.rotation, time, 0.0f);
-    st.alpha = std::clamp(valueAt(t.alpha, time, 1.0f), 0.0f, 1.0f);
-    st.colour = valueAt(t.colour, time, SbColour{});
-    st.additive = flagAt(t.additive, time);
-    st.flipH = flagAt(t.flipH, time);
-    st.flipV = flagAt(t.flipV, time);
+    st.rotation = val(&SbTracks::rotation, 0.0f);
+    st.alpha = std::clamp(val(&SbTracks::alpha, 1.0f), 0.0f, 1.0f);
+    st.colour = val(&SbTracks::colour, SbColour{});
+    st.additive = flag(&SbTracks::additive);
+    st.flipH = flag(&SbTracks::flipH);
+    st.flipV = flag(&SbTracks::flipV);
     return st;
+}
+
+void fireTriggers(Storyboard& sb, const char* kind, double time) {
+    for (SbSprite& s : sb.sprites)
+        for (size_t i = 0; i < s.triggers.size(); ++i) {
+            const auto& t = s.triggers[i];
+            if (t.name == kind && time >= t.start && time <= t.end) fire(s, i, time);
+        }
+}
+
+bool hitSoundTriggerMatches(const std::string& name, const std::vector<SampleRequest>& samples) {
+    // HitSound[bank1][bank2][Whistle|Clap|Finish][suffix], case-insensitive.
+    if (!equalsNoCase(name, 0, "HitSound")) return false;
+    size_t p = 8;
+    const char* banks[] = {"All", "Normal", "Soft", "Drum"};
+    auto takeBank = [&](std::string& out) {
+        for (const char* b : banks)
+            if (equalsNoCase(name, p, b)) {
+                out = b;
+                p += std::strlen(b);
+                return true;
+            }
+        return false;
+    };
+    std::string bank1, bank2, addition, suffix;
+    takeBank(bank1) && takeBank(bank2);
+    for (const char* a : {"Whistle", "Clap", "Finish"})
+        if (equalsNoCase(name, p, a)) {
+            addition = a;
+            p += std::strlen(a);
+            break;
+        }
+    while (p < name.size() && std::isdigit(static_cast<unsigned char>(name[p]))) suffix += name[p++];
+    if (p != name.size()) return false;
+    auto lower = [](std::string v) {
+        for (char& c : v) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return v == "all" ? std::string() : v; // "All" means any bank
+    };
+    // One bank before an addition name is the addition's bank (stable's rule).
+    bool bank1IsAddition = !bank1.empty() && bank2.empty() && !addition.empty();
+    std::string normalBank = lower(bank1IsAddition ? bank2 : bank1);
+    std::string additionBank = lower(bank1IsAddition ? bank1 : bank2);
+    std::string additionName = addition.empty() ? std::string() : "hit" + lower(addition);
+
+    bool foundAddition = additionName.empty();
+    bool additionBankOk = additionBank.empty();
+    for (const SampleRequest& r : samples) {
+        size_t dash = r.name.find('-');
+        if (dash == std::string::npos) continue;
+        std::string bank = r.name.substr(0, dash), kind = r.name.substr(dash + 1);
+        if (kind == "hitnormal") {
+            if (!normalBank.empty() && bank != normalBank) return false;
+        } else {
+            if (!additionName.empty() && kind == additionName) foundAddition = true;
+            if (!additionBank.empty() && bank == additionBank) additionBankOk = true;
+        }
+        std::string sampleSuffix = r.index >= 2 ? std::to_string(r.index) : std::string();
+        if (!suffix.empty() && suffix != sampleSuffix) return false;
+    }
+    return foundAddition && additionBankOk;
+}
+
+void fireHitSoundTriggers(Storyboard& sb, const std::vector<SampleRequest>& samples, double time) {
+    for (SbSprite& s : sb.sprites)
+        for (size_t i = 0; i < s.triggers.size(); ++i) {
+            const auto& t = s.triggers[i];
+            if (time >= t.start && time <= t.end && hitSoundTriggerMatches(t.name, samples)) fire(s, i, time);
+        }
+}
+
+void clearFiredTriggers(Storyboard& sb) {
+    for (SbSprite& s : sb.sprites) s.fired.clear();
 }
 
 int animationFrame(const SbSprite& s, double time) {

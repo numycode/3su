@@ -154,7 +154,7 @@ the binary and a systemd unit (example in `server/README.md`).
 ## Untested on hardware
 
 - Slider ball look and rotation.
-- Storyboards: placement, performance, additive blending. Blur look. The
+- Storyboards: placement, performance, additive blending, trigger groups. Blur look. The
   4:3 clip of non-widescreen storyboards (GPU scissor, x 40..360).
 - Video: MVD access from the Homebrew Launcher, colour/byte order, scaling
   above 512 px, B-frame order, sync and seeking.
@@ -170,8 +170,8 @@ the binary and a systemd unit (example in `server/README.md`).
 
 ## Known gaps
 
-- Storyboard trigger (T) groups aren't played (lazer plays them on hits,
-  hit samples and passing/failing).
+- Storyboard triggers: no trigger lives past the sprite's own lifetime,
+  and only the 8 latest firings per sprite are kept (`shortcut:`).
 - Skin extras: Argon kiai flash, Triangles particles, follow-circle
   animations, per-skin spinners.
 - Multiplayer: no chat, no reconnect after a drop, no spectating or host
