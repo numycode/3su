@@ -103,11 +103,6 @@ public:
 
     bool seek(int64_t frame) override { return mpg123_seek(mh_, static_cast<off_t>(frame), SEEK_SET) >= 0; }
 
-    int64_t lengthFrames() const override {
-        off_t len = mpg123_length(mh_);
-        return len < 0 ? -1 : static_cast<int64_t>(len);
-    }
-
 private:
     mpg123_handle* mh_ = nullptr;
     int rate_ = 44100;
@@ -158,11 +153,6 @@ public:
     }
 
     bool seek(int64_t frame) override { return ov_pcm_seek(&vf_, frame) == 0; }
-
-    int64_t lengthFrames() const override {
-        ogg_int64_t n = ov_pcm_total(const_cast<OggVorbis_File*>(&vf_), -1);
-        return n < 0 ? -1 : static_cast<int64_t>(n);
-    }
 
 private:
     OggVorbis_File vf_{};
@@ -365,12 +355,6 @@ double AudioStream::positionMs() const {
     if (frame < 0) frame = queuedMin >= 0 ? queuedMin : nextFrame_;
     LightLock_Unlock(&self->lock_);
     return static_cast<double>(frame) * 1000.0 / decoder_->rate();
-}
-
-double AudioStream::lengthMs() const {
-    if (!decoder_) return 0.0;
-    int64_t n = decoder_->lengthFrames();
-    return n < 0 ? 0.0 : static_cast<double>(n) * 1000.0 / decoder_->rate();
 }
 
 void AudioStream::ndspCallback(void* arg) {

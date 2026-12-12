@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <initializer_list>
 #include <memory>
 
 namespace core {
@@ -32,25 +33,21 @@ bool fail(std::string* error, const char* msg) {
     return false;
 }
 
-bool isVideo(const std::string& name) {
+bool hasExtension(const std::string& name, std::initializer_list<const char*> exts) {
     std::string lower = name;
     std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    for (const char* ext : {".mp4", ".avi", ".flv", ".mkv", ".wmv", ".m4v", ".mpg", ".mpeg", ".webm", ".mov"}) {
+    for (const char* ext : exts) {
         size_t n = std::strlen(ext);
         if (lower.size() >= n && lower.compare(lower.size() - n, n, ext) == 0) return true;
     }
     return false;
 }
 
-bool isMp4Video(const std::string& name) {
-    std::string lower = name;
-    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    for (const char* ext : {".mp4", ".m4v", ".mov"}) {
-        size_t n = std::strlen(ext);
-        if (lower.size() >= n && lower.compare(lower.size() - n, n, ext) == 0) return true;
-    }
-    return false;
+bool isVideo(const std::string& name) {
+    return hasExtension(name, {".mp4", ".avi", ".flv", ".mkv", ".wmv", ".m4v", ".mpg", ".mpeg", ".webm", ".mov"});
 }
+
+bool isMp4Video(const std::string& name) { return hasExtension(name, {".mp4", ".m4v", ".mov"}); }
 
 // Length of a valid UTF-8 sequence starting at s[i], or 0.
 size_t utf8Length(const std::string& s, size_t i) {

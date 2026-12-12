@@ -113,6 +113,23 @@ void testRejects() {
     CHECK(!core::parseBeatmap("not a beatmap", m, &err));
     CHECK(!core::parseBeatmap("osu file format v14\n[General]\nMode: 3\n[HitObjects]\n1,1,1,1,0\n", m, &err));
     CHECK(err == "not a standard-mode map");
+
+    // Pathological sliders: lazer refuses over 9000 repeats; ticks stay bounded.
+    auto slider = [](const std::string& repeats) {
+        return "osu file format v14\n[Difficulty]\nSliderTickRate: 100000\n[TimingPoints]\n0,500,4,1,0,100,1,0\n"
+               "[HitObjects]\n256,192,1000,2,0,L|500:192," + repeats + ",50\n";
+    };
+    CHECK(!core::parseBeatmap(slider("200000000"), m, &err));
+    CHECK(err == "slider repeat count is way too high");
+    core::ParseOptions meta;
+    meta.metadataOnly = true;
+    CHECK(!core::parseBeatmap(slider("9001"), m, &err, meta)); // the library skips it too
+    CHECK(core::parseBeatmap(slider("9000"), m, &err));
+    CHECK(m.objects.size() == 1 && m.objects[0].slides == 9000 && m.objects[0].ticks.size() <= 8192);
+    CHECK(core::parseBeatmap(slider("100"), m, &err) && m.objects[0].ticks.size() <= 8192);
+    // Absurd times must not overflow (UBSan in CI).
+    CHECK(core::parseBeatmap("osu file format v14\n[TimingPoints]\n0,500,4,1,0,100,1,0\n[HitObjects]\n"
+                             "256,192,-2147483649,1,0\n256,192,nan,1,0\n256,192,9000,1,0\n256,192,1000,8,0,99999999999\n", m, &err));
 }
 
 void testSliders() {

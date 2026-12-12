@@ -2,11 +2,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 
 namespace core::relay {
 namespace {
-
-const char kCodeAlphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 class Writer {
 public:
@@ -218,7 +217,7 @@ bool StreamDecoder::next(std::string& frame) {
 bool validCode(const std::string& code) {
     if (code.size() != kCodeLength) return false;
     for (char c : code)
-        if (std::string(kCodeAlphabet).find(c) == std::string::npos || c == '\0') return false;
+        if (c == '\0' || !std::strchr(kCodeAlphabet, c)) return false;
     return true;
 }
 

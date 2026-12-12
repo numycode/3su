@@ -21,6 +21,7 @@ namespace core::relay {
 constexpr uint8_t kRelayVersion = 1;
 constexpr size_t kMaxFrame = 4096;     // the room list is the largest frame (about 3 KB)
 constexpr size_t kCodeLength = 6;      // room codes like "K7QM2X"
+inline constexpr char kCodeAlphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no I, O, 0, 1
 constexpr size_t kMaxTitleBytes = 120; // the room's map, for the list
 constexpr int kMaxListedRooms = 20;
 constexpr uint16_t kDefaultPort = 27461;

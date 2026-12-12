@@ -18,7 +18,6 @@ public:
     // Decode up to `frames` frames of interleaved s16. Returns frames written, 0 at end.
     virtual int read(int16_t* out, int frames) = 0;
     virtual bool seek(int64_t frame) = 0;
-    virtual int64_t lengthFrames() const = 0; // -1 when unknown
 };
 
 std::unique_ptr<Decoder> openDecoder(const std::string& path, std::string* error);
@@ -55,7 +54,6 @@ public:
     // Position of the sample the DSP is playing now, in ms. Advances in
     // DSP-frame steps (~5 ms); smooth it with GameClock.
     double positionMs() const;
-    double lengthMs() const;
     // Times the decoder fell behind and the DSP ran out of audio (perf overlay).
     int underruns() const { return underruns_; }
 

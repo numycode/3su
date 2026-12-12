@@ -106,11 +106,25 @@ container was blocked, so hardware testing is done by numycode on a New 2DS XL.
 - `core::net::Session` is host-authoritative over an abstract `Transport`
   (UDS or relay). The host sends the room state; clients send hello, ready and
   scores. The Start message carries a delay, and each console stretches its
-  lead-in so time zero is the same everywhere.
+  lead-in so time zero is the same everywhere. In a round the music never
+  starts in `PlayScreen::restart`; it starts when the clock reaches that zero.
 - Consoles match the room's map by metadata first, then MD5 of the `.osu`.
 - Relay frames are `[u16 LE length][type][fields]`, max 4096 bytes; game
   packets max 1400. The relay is a plain forwarder. Node 1 is the host, and
   the room closes when the host leaves.
+
+## Input limits
+
+Beatmaps, archives and packets come from other people, so parsers refuse or
+clamp instead of trusting them:
+- `.osu`: a slider with over 9000 repeats refuses the whole map (lazer's
+  rule); a slider keeps at most 8192 ticks (our 3DS memory guard, marked
+  `shortcut:`). Numbers that are not finite fall back to defaults, and
+  integer casts are clamped so UBSan stays quiet.
+- Relay: a dropped connection gets `Limits::closeGraceMs` (5 s) to take its
+  last bytes, then is closed anyway.
+- Room codes use one alphabet, `core::relay::kCodeAlphabet`, for relay and
+  console.
 
 ## Relay status
 
@@ -126,7 +140,9 @@ the binary and a systemd unit (example in `server/README.md`).
 - Video: MVD access from the Homebrew Launcher, colour/byte order, scaling
   above 512 px, B-frame order, sync and seeking.
 - All skin visuals, `.osk` import on SD, skin preview performance.
-- UDS: host/scan/join, beacon data, peers, timeouts, start sync, 8 players.
+- UDS: host/scan/join, beacon data, peers, timeouts, start sync (also on a
+  map with no lead-in, where the music now waits for the shared zero),
+  8 players.
 - Online: soc init, DNS and connect on Wi-Fi, room list, code entry with the
   system keyboard, a round between two consoles, Wi-Fi dropping mid-round.
 

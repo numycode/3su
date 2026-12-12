@@ -249,10 +249,9 @@ void RelayServer::sendPeers(const Room& r) {
 }
 
 std::string RelayServer::newCode() {
-    static const char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     for (;;) {
         std::string code;
-        for (size_t i = 0; i < core::relay::kCodeLength; ++i) code += alphabet[rng_() % (sizeof(alphabet) - 1)];
+        for (size_t i = 0; i < core::relay::kCodeLength; ++i) code += core::relay::kCodeAlphabet[rng_() % (sizeof(core::relay::kCodeAlphabet) - 1)];
         if (!rooms_.count(code)) return code;
     }
 }

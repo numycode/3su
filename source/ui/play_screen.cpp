@@ -167,7 +167,8 @@ void PlayScreen::restart(AppContext& ctx) {
     ctx.music.setVolume(ctx.settings.musicVolume);
     ctx.music.setRate(mods_.rate()); // undo the fail slow-down
     if (ctx.music.isOpen()) ctx.music.setPaused(true); // silent until the clock reaches 0
-    if (startTime_ >= 0.0) {
+    // In multiplayer the music starts in update() when the clock reaches the shared zero.
+    if (startTime_ >= 0.0 && !multi_) {
         if (ctx.music.isOpen()) ctx.music.play(0.0);
         musicStarted_ = true;
     }

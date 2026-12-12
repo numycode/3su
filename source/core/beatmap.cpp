@@ -41,14 +41,17 @@ double toDouble(std::string_view s, double fallback = 0.0) {
     buf[n] = '\0';
     char* end = nullptr;
     double v = std::strtod(buf, &end);
-    return end == buf ? fallback : v;
+    return end == buf || !std::isfinite(v) ? fallback : v; // "nan" and "inf" parse too
 }
 
 int toInt(std::string_view s, int fallback = 0) {
     double v = toDouble(s, static_cast<double>(fallback));
     if (!std::isfinite(v)) return fallback;
-    return static_cast<int>(v);
+    return static_cast<int>(std::clamp(v, -2147483648.0, 2147483647.0));
 }
+
+// Lazer's (int) cast of a time, kept within +-1e9 so differences cannot overflow.
+int timeInt(double t) { return static_cast<int>(std::clamp(t, -1e9, 1e9)); }
 
 Section sectionFromName(std::string_view name) {
     if (name == "General") return Section::General;
@@ -149,12 +152,14 @@ void parseColour(Beatmap& m, std::string_view key, std::string_view value, std::
     m.comboColors.push_back(c);
 }
 
-void parseHitObject(Beatmap& m, std::string_view line, std::vector<std::string_view>& parts,
+// False when the map must be refused (ConvertHitObjectParser: repeat count over 9000).
+bool parseHitObject(Beatmap& m, std::string_view line, std::vector<std::string_view>& parts,
                     std::vector<std::string_view>& sub, bool countOnly) {
     split(line, ',', parts);
-    if (parts.size() < 4) return;
+    if (parts.size() < 4) return true;
     int type = toInt(parts[3]);
     double time = toDouble(parts[2]);
+    if (!(type & 1) && (type & 2) && parts.size() > 6 && toInt(parts[6], 1) > 9000) return false;
 
     if (m.circleCount + m.sliderCount + m.spinnerCount == 0) m.firstTimeMs = time;
     m.lastTimeMs = std::max(m.lastTimeMs, time);
@@ -162,8 +167,8 @@ void parseHitObject(Beatmap& m, std::string_view line, std::vector<std::string_v
     if (type & 1) ++m.circleCount;
     else if (type & 2) ++m.sliderCount;
     else if (type & 8) ++m.spinnerCount;
-    else return; // mania holds or unknown
-    if (countOnly) return;
+    else return true; // mania holds or unknown
+    if (countOnly) return true;
 
     HitObject o;
     o.rawPos = {static_cast<float>(toDouble(parts[0])), static_cast<float>(toDouble(parts[1]))};
@@ -188,9 +193,9 @@ void parseHitObject(Beatmap& m, std::string_view line, std::vector<std::string_v
         if (parts.size() > 5) parseSamples(parts[5]);
     } else if (type & 2) {
         o.type = ObjectType::Slider;
-        if (parts.size() < 8) return;
+        if (parts.size() < 8) return true;
         split(parts[5], '|', sub);
-        if (sub.empty()) return;
+        if (sub.empty()) return true;
         std::string_view ct = trim(sub[0]);
         if (ct == "B") o.curveType = CurveType::Bezier;
         else if (ct == "P") o.curveType = CurveType::PerfectCircle;
@@ -230,6 +235,7 @@ void parseHitObject(Beatmap& m, std::string_view line, std::vector<std::string_v
         o.newCombo = true;
     }
     m.objects.push_back(std::move(o));
+    return true;
 }
 
 // Slider.ApplyDefaultsToSelf + Slider.CreateNestedHitObjects + SliderEventGenerator.Generate.
@@ -254,6 +260,7 @@ void computeSlider(const Beatmap& m, HitObject& o) {
     o.nested.clear();
 
     const double maxLength = 100000.0;
+    constexpr size_t kMaxSliderTicks = 8192;
     double length = std::min(maxLength, distance);
     if (!std::isfinite(tickDistance)) tickDistance = 0.0;
     tickDistance = std::clamp(tickDistance, 0.0, length);
@@ -266,11 +273,12 @@ void computeSlider(const Beatmap& m, HitObject& o) {
             std::vector<SliderNested> ticks;
             for (double d = tickDistance; d <= length; d += tickDistance) {
                 if (d >= length - minDistanceFromEnd) break;
+                // shortcut: at most kMaxSliderTicks per slider (lazer has no cap); 3DS memory, raise if a real map needs more.
+                if (o.ticks.size() + ticks.size() >= kMaxSliderTicks) break;
                 double pathProgress = d / length;
                 double timeProgress = reversed ? 1.0 - pathProgress : pathProgress;
                 ticks.push_back({SliderNested::Kind::Tick, spanStartTime + timeProgress * o.spanDuration,
                                  static_cast<float>(pathProgress), span});
-                if (ticks.size() > 4096) break; // guard against pathological maps
             }
             if (reversed) std::reverse(ticks.begin(), ticks.end());
             for (const auto& t : ticks) {
@@ -328,7 +336,7 @@ void applyStacking(Beatmap& m, std::vector<HitObject>& objs, int startIndex, int
             while (--n >= 0) {
                 HitObject& objectN = objs[n];
                 if (objectN.type == ObjectType::Spinner) continue;
-                if (static_cast<int>(objectI->time) - static_cast<int>(endTimeOf(objectN)) > stackThreshold) break;
+                if (timeInt(objectI->time) - timeInt(endTimeOf(objectN)) > stackThreshold) break;
                 if (n < extendedStartIndex) {
                     objectN.stackHeight = 0;
                     extendedStartIndex = n;
@@ -573,7 +581,10 @@ bool parseBeatmap(const std::string& text, Beatmap& m, std::string* error, const
             if (splitKeyValue(line, key, value)) parseColour(m, key, value, parts);
             break;
         case Section::HitObjects:
-            parseHitObject(m, line, parts, sub, options.metadataOnly);
+            if (!parseHitObject(m, line, parts, sub, options.metadataOnly)) {
+                if (error) *error = "slider repeat count is way too high";
+                return false;
+            }
             break;
         default:
             break;

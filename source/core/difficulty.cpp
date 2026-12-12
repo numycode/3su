@@ -36,12 +36,12 @@ DifficultyAttributes computeDifficulty(const Beatmap& map) {
 
 int spinsRequired(const DifficultyAttributes& d, double durationMs) {
     const double durationError = 0.0001;
-    return static_cast<int>(d.clearRps * (durationMs / 1000.0) + durationError);
+    return static_cast<int>(std::min(d.clearRps * (durationMs / 1000.0) + durationError, 1e9));
 }
 
 int maximumBonusSpins(const DifficultyAttributes& d, double durationMs) {
     const double durationError = 0.0001;
-    int complete = static_cast<int>(d.completeRps * (durationMs / 1000.0) + durationError);
+    int complete = static_cast<int>(std::min(d.completeRps * (durationMs / 1000.0) + durationError, 1e9));
     return std::max(0, complete - spinsRequired(d, durationMs) - kBonusSpinsGap);
 }
 
