@@ -19,6 +19,8 @@
 #include "pcm.hpp"
 #include "storage.hpp"
 #include "zip.hpp"
+#include "storyboard.hpp"
+#include "easing.hpp"
 
 #include <sys/stat.h>
 #include <cerrno>
@@ -634,6 +636,10 @@ void testSettings() {
     a.showHealthWhenNoFail = false;
     a.buttonsClick = false;
     a.padCursor = true;
+    a.backgroundDimPercent = 35;
+    a.backgroundBlurPercent = 60;
+    a.showStoryboard = false;
+    a.showVideo = false;
     platform::Settings b;
     b.parse(a.serialize());
     CHECK(b.audioOffsetMs == -35);
@@ -644,6 +650,12 @@ void testSettings() {
     CHECK(b.playfieldScalePercent == 60);
     CHECK(!b.showHitErrorMeter && !b.showJudgementCounts && !b.showHealthWhenNoFail && !b.buttonsClick);
     CHECK(b.padCursor && !platform::Settings{}.padCursor);
+    CHECK(b.backgroundDimPercent == 35 && b.backgroundBlurPercent == 60 && !b.showStoryboard && !b.showVideo);
+    platform::Settings defaults;
+    CHECK(defaults.backgroundDimPercent == 70 && defaults.backgroundBlurPercent == 0 && defaults.showStoryboard && defaults.showVideo);
+    platform::Settings clamped;
+    clamped.parse("background_dim=250\nbackground_blur=-4\n");
+    CHECK(clamped.backgroundDimPercent == 100 && clamped.backgroundBlurPercent == 0);
     platform::Settings c;
     c.parse("audio_offset_ms=9999\r\nplayfield_scale=10\nunknown=1\nmusic_volume=7\n");
     CHECK(c.audioOffsetMs == 300);
@@ -966,6 +978,33 @@ void testImage() {
     CHECK(bl.rgba[8] == 10 && bl.rgba[11] == 0);
 }
 
+void testBlur() {
+    std::printf("blur\n");
+    core::RgbImage img;
+    img.width = 9;
+    img.height = 5;
+    img.rgb.assign(static_cast<size_t>(9 * 5 * 3), 0);
+    for (int y = 0; y < 5; ++y) img.rgb[static_cast<size_t>((y * 9 + 4) * 3)] = 255; // a red vertical line
+    core::RgbImage same = img;
+    core::blurRgb(same, 0);
+    CHECK(same.rgb == img.rgb);
+    core::blurRgb(img, 1);
+    int centre = img.rgb[static_cast<size_t>((2 * 9 + 4) * 3)];
+    int side = img.rgb[static_cast<size_t>((2 * 9 + 3) * 3)];
+    int far = img.rgb[static_cast<size_t>((2 * 9 + 0) * 3)];
+    CHECK(centre < 255 && centre > side && side > far);
+    CHECK(img.rgb[static_cast<size_t>((2 * 9 + 4) * 3 + 1)] == 0); // green untouched
+    // Flat images stay flat; the total stays about the same.
+    core::RgbImage flat;
+    flat.width = 4;
+    flat.height = 4;
+    flat.rgb.assign(48, 90);
+    core::blurRgb(flat, 3);
+    bool allSame = true;
+    for (uint8_t v : flat.rgb) allSame = allSame && v == 90;
+    CHECK(allSame);
+}
+
 void testBundledSounds() {
     std::printf("bundled sounds\n");
     std::string root = g_dataDir + "/../../resources/osu-resources/";
@@ -984,6 +1023,118 @@ void testBundledSounds() {
     CHECK(core::bundledSoundPath("combobreak") == "Samples/Gameplay/combobreak.mp3");
     CHECK(!readFile(root + "Samples/Gameplay/combobreak.mp3").empty());
     CHECK(core::bundledSoundPath("menu-nonsense").empty());
+}
+
+void testEasing() {
+    std::printf("easing\n");
+    for (int e = 0; e <= 35; ++e) {
+        CHECK(std::fabs(core::applyEasing(e, 0.0)) < 1e-9);
+        CHECK(std::fabs(core::applyEasing(e, 1.0) - 1.0) < 1e-9);
+        // Curves meet their end points from inside too (offset-corrected ones).
+        CHECK(std::fabs(core::applyEasing(e, 1e-9)) < 1e-3);
+        CHECK(std::fabs(core::applyEasing(e, 1.0 - 1e-9) - 1.0) < 1e-3);
+    }
+    CHECK(std::fabs(core::applyEasing(0, 0.25) - 0.25) < 1e-9);
+    CHECK(std::fabs(core::applyEasing(3, 0.5) - 0.25) < 1e-9);   // InQuad
+    CHECK(std::fabs(core::applyEasing(4, 0.5) - 0.75) < 1e-9);   // OutQuad
+    CHECK(std::fabs(core::applyEasing(17, 0.5) - 0.5) < 1e-9);   // InOutSine
+    CHECK(core::applyEasing(29, 0.2) < 0.0);                     // InBack dips below 0
+    CHECK(core::applyEasing(30, 0.8) > 1.0);                     // OutBack overshoots
+    CHECK(std::fabs(core::applyEasing(33, 1.0 / 2.75) - 1.0) < 1e-9); // OutBounce's first landing
+}
+
+void testStoryboard() {
+    std::printf("storyboard\n");
+    const char* osb =
+        "[Variables]\r\n"
+        "$c=Centre\r\n"
+        "[Events]\r\n"
+        "//Storyboard Layer 0 (Background)\r\n"
+        "Sprite,Background,$c,\"sb\\bg.jpg\",320,240\r\n"
+        " F,0,1000,2000,0,1\r\n"
+        " M,1,1000,2000,0,0,100,200\r\n"
+        " S,0,1000,,0.5\r\n"
+        " R,0,0,1000,0,1.5\r\n"
+        " C,0,0,1000,255,0,0,0,0,255\r\n"
+        " P,0,1500,1500,A\r\n"
+        " P,0,0,500,H\r\n"
+        "Animation,Foreground,TopLeft,\"anim.png\",10,20,3,100,LoopOnce\r\n"
+        " F,0,0,0,1\r\n"
+        "Sprite,Overlay,BottomRight,\"loop.png\",0,0\r\n"
+        " L,1000,3\r\n"
+        "  F,0,0,100,0,1\r\n"
+        "  F,0,100,200,1,0\r\n"
+        "Sprite,Pass,Centre,\"trig.png\",0,0\r\n"
+        " F,0,0,100,1\r\n"
+        " T,HitSoundClap,0,5000\r\n"
+        "  F,0,0,100,0\r\n"
+        "Sprite,Foreground,Centre,\"bad.png\",x,0\r\n"
+        " F,0,0,100,1\r\n"
+        "Sprite,Foreground,Centre,\"lead.png\",0,0\r\n"
+        " F,0,0,500,0\r\n"
+        " F,0,3000,3100,0,1\r\n"
+        "Sample,1234,Foreground,\"s.wav\",60\r\n"
+        "Video,-50,\"clip.mp4\"\r\n";
+    core::Storyboard sb;
+    core::parseStoryboard(osb, sb);
+    core::finalizeStoryboard(sb);
+    CHECK(sb.sprites.size() == 5); // "bad.png" is dropped
+    if (sb.sprites.size() != 5) return;
+    const core::SbSprite& a = sb.sprites[0];
+    CHECK(a.layer == core::SbLayer::Background && a.origin == core::SbOrigin::Centre && a.path == "sb/bg.jpg");
+    CHECK(a.startTime == 1000.0 && a.endTime == 2000.0); // life starts at the first visible fade
+    core::SbState st = core::evaluate(a, 500);
+    CHECK(st.alpha == 0.0f);                 // before the first F: its start value
+    CHECK(st.x == 0.0f && st.y == 0.0f);     // before the first M: its start value
+    CHECK(std::fabs(st.rotation - 0.75f) < 1e-4f);
+    CHECK(std::fabs(st.colour.r - 0.5f) < 1e-3f && std::fabs(st.colour.b - 0.5f) < 1e-3f);
+    CHECK(!st.flipH && st.additive); // ranged flip ended at 500; zero-length P applies from the start (lazer)
+    CHECK(core::evaluate(a, 250).flipH);
+    st = core::evaluate(a, 1500);
+    CHECK(std::fabs(st.alpha - 0.5f) < 1e-4f);
+    CHECK(std::fabs(st.x - 50.0f) > 1.0f && st.x > 50.0f); // easing 1 = Out: ahead of linear
+    CHECK(st.scaleX == 0.5f && st.scaleY == 0.5f);         // empty end time means start time
+    CHECK(st.additive && !st.flipH);                        // zero-length P stays; ranged P ends
+    st = core::evaluate(a, 5000);
+    CHECK(st.alpha == 1.0f && st.x == 100.0f && st.y == 200.0f && st.additive);
+
+    const core::SbSprite& anim = sb.sprites[1];
+    CHECK(anim.frameCount == 3 && anim.loopOnce && anim.frameDelay == 100.0);
+    CHECK(core::animationFrame(anim, 0) == 0 && core::animationFrame(anim, 150) == 1 && core::animationFrame(anim, 900) == 2);
+    CHECK(core::animationFramePath("sb/anim.png", 2) == "sb/anim2.png");
+    CHECK(core::animationFramePath("noext", 1) == "noext1");
+
+    const core::SbSprite& loop = sb.sprites[2];
+    CHECK(loop.startTime == 1000.0 && loop.endTime == 1600.0);
+    CHECK(loop.tracks.alpha.cmds.size() == 6);
+    CHECK(std::fabs(core::evaluate(loop, 1350).alpha - 0.5f) < 1e-4f); // second iteration, fading in
+    CHECK(core::evaluate(loop, 1450).alpha > 0.4f);
+
+    const core::SbSprite& trig = sb.sprites[3];
+    CHECK(trig.tracks.alpha.cmds.size() == 1); // trigger commands are skipped
+    const core::SbSprite& lead = sb.sprites[4];
+    CHECK(lead.startTime == 3000.0); // leading 0 -> 0 fade does not start its life
+
+    CHECK(sb.samples.size() == 1 && sb.samples[0].time == 1234 && sb.samples[0].volume == 60);
+    CHECK(sb.videoPath == "clip.mp4" && sb.videoOffset == -50);
+    CHECK(core::storyboardUsesFile(sb, "SB\\BG.jpg"));
+    CHECK(!core::storyboardUsesFile(sb, "other.jpg"));
+    float fx, fy;
+    core::originOffset(core::SbOrigin::BottomCentre, fx, fy);
+    CHECK(fx == 0.5f && fy == 1.0f);
+
+    // Old format animation delays, and widescreen from [General].
+    core::Storyboard old;
+    core::parseStoryboard("[General]\nWidescreenStoryboard: 1\n[Events]\nAnimation,Foreground,Centre,a.png,0,0,2,100\n F,0,0,10,1\n", old, 5);
+    core::finalizeStoryboard(old);
+    CHECK(old.widescreen && old.sprites.size() == 1);
+    CHECK(!old.sprites.empty() && std::fabs(old.sprites[0].frameDelay - 2 * 1.186 * 1000 / 60.0) < 1e-6);
+    // A huge loop is capped.
+    core::Storyboard big;
+    core::parseStoryboard("[Events]\nSprite,Foreground,Centre,a.png,0,0\n L,0,1000000\n  F,0,0,10,1\n", big);
+    core::finalizeStoryboard(big);
+    CHECK(!big.sprites.empty() && big.sprites[0].tracks.alpha.cmds.size() <= 20000);
+    CHECK(!big.sprites.empty() && big.sprites[0].endTime == 10.0 * 1000000);
 }
 
 } // namespace
@@ -1022,6 +1173,9 @@ int main(int argc, char** argv) {
     testDefaultSounds();
     testImage();
     testBundledSounds();
+    testBlur();
+    testEasing();
+    testStoryboard();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

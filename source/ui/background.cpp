@@ -25,7 +25,19 @@ BackgroundView& backgrounds() {
     return view;
 }
 
-void BackgroundView::show(const std::string& path) {
+void BackgroundView::setBlur(int radius) {
+    radius = std::clamp(radius, 0, 16);
+    if (radius == blur_) return;
+    blur_ = radius;
+    std::string base = basePath_;
+    basePath_.clear();
+    wanted_.clear();
+    show(base);
+}
+
+void BackgroundView::show(const std::string& file) {
+    basePath_ = file;
+    const std::string path = file.empty() || blur_ == 0 ? file : file + '\x01' + std::to_string(blur_);
     if (path == wanted_) return;
     wanted_ = path;
     if (path.empty()) {

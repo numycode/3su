@@ -212,6 +212,8 @@ void sprite(const C2D_Image& img, float cx, float cy, float w, float h, float an
     g_vertices += 6;
 }
 
+void countVertices(size_t n) { g_vertices += n; }
+
 size_t vertexBudgetLeft() { return kMaxObjects * 6 > g_vertices ? kMaxObjects * 6 - g_vertices : 0; }
 const FrameStats& lastFrameStats() { return g_stats; }
 

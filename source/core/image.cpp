@@ -177,4 +177,36 @@ void bleedTransparent(RgbaImage& img, int passes) {
     }
 }
 
+namespace {
+
+// One box pass along a line of `n` pixels `stride` bytes apart.
+void boxLine(uint8_t* p, int n, size_t stride, int r, std::vector<uint8_t>& tmp) {
+    tmp.resize(static_cast<size_t>(n) * 3);
+    const int win = 2 * r + 1;
+    for (int c = 0; c < 3; ++c) {
+        auto at = [&](int i) { return static_cast<int>(p[static_cast<size_t>(std::clamp(i, 0, n - 1)) * stride + static_cast<size_t>(c)]); };
+        int sum = 0;
+        for (int i = -r; i <= r; ++i) sum += at(i);
+        for (int i = 0; i < n; ++i) {
+            tmp[static_cast<size_t>(i) * 3 + static_cast<size_t>(c)] = static_cast<uint8_t>((sum + win / 2) / win);
+            sum += at(i + r + 1) - at(i - r);
+        }
+    }
+    for (int i = 0; i < n; ++i)
+        for (int c = 0; c < 3; ++c)
+            p[static_cast<size_t>(i) * stride + static_cast<size_t>(c)] = tmp[static_cast<size_t>(i) * 3 + static_cast<size_t>(c)];
+}
+
+} // namespace
+
+void blurRgb(RgbImage& img, int radius) {
+    if (radius <= 0 || img.width <= 0 || img.height <= 0) return;
+    std::vector<uint8_t> tmp;
+    const size_t row = static_cast<size_t>(img.width) * 3;
+    for (int pass = 0; pass < 3; ++pass) {
+        for (int y = 0; y < img.height; ++y) boxLine(&img.rgb[static_cast<size_t>(y) * row], img.width, 3, radius, tmp);
+        for (int x = 0; x < img.width; ++x) boxLine(&img.rgb[static_cast<size_t>(x) * 3], img.height, row, radius, tmp);
+    }
+}
+
 } // namespace core

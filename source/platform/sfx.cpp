@@ -141,6 +141,21 @@ const Sound* Sfx::beatmapSound(const std::string& file) {
     return slot.data ? &slot : nullptr;
 }
 
+// Storyboard samples can live in subfolders, so these skip the listing
+// (the SD card's FAT file system ignores case anyway).
+const Sound* Sfx::beatmapPathSound(const std::string& relPath) {
+    if (folder_.empty() || relPath.empty() || relPath.find("..") != std::string::npos) return nullptr;
+    std::string key = lower(relPath);
+    auto it = beatmap_.find(key);
+    if (it != beatmap_.end()) return it->second.data ? &it->second : nullptr;
+    Sound& slot = beatmap_[key];
+    slot = loadFile(folder_ + "/" + relPath);
+    return slot.data ? &slot : nullptr;
+}
+
+void Sfx::playBeatmapFile(const std::string& relPath, float volume) { start(beatmapPathSound(relPath), volume, 0.0f); }
+void Sfx::preloadBeatmapFile(const std::string& relPath) { beatmapPathSound(relPath); }
+
 void Sfx::setBeatmapFolder(const std::string& folder) {
     if (folder == folder_) return;
     clearBeatmapSounds();

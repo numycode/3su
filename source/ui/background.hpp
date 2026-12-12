@@ -15,6 +15,9 @@ class BackgroundView {
 public:
     // Show this image file ("" fades the background out).
     void show(const std::string& path);
+    // Blur radius in top-screen pixels for images shown from now on (the
+    // current image is reloaded blurred). Gameplay sets it from the settings.
+    void setBlur(int radius);
     // Call once per frame after beginFrame(): uploads a finished image and
     // advances the cross-fade.
     void prepare();
@@ -23,7 +26,7 @@ public:
     void drawTop(float dim, float alpha = 1.0f, float parallaxX = 0.0f);
     void drawBottom(float dim, float alpha = 1.0f);
     bool hasImage() const { return cur_ >= 0 || prev_ >= 0; }
-    const std::string& wanted() const { return wanted_; }
+    const std::string& wanted() const { return basePath_; }
 
 private:
     struct Slot {
@@ -38,7 +41,9 @@ private:
     Slot slots_[2];
     int cur_ = -1, prev_ = -1;
     u64 clearedTick_ = 0; // when show("") was called while an image was up
-    std::string wanted_;
+    std::string wanted_;   // loader key: path, plus the blur radius after '\x01'
+    std::string basePath_; // the image file
+    int blur_ = 0;
     platform::BackgroundLoader loader_;
     std::vector<uint16_t> pixels_;
 };

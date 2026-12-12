@@ -189,8 +189,12 @@ bool PlayScreen::load(AppContext& ctx, const platform::SongEntry& song, std::str
     retries_ = 0;
     platform::Sfx::get().setVolume(ctx.settings.effectVolume);
     platform::Sfx::get().setBeatmapFolder(song.folder);
+    backgrounds().setBlur(static_cast<int>(ctx.settings.backgroundBlurPercent * 8 / 100.0f + 0.5f));
     backgrounds().show(song.backgroundPath());
     bgDim_ = 0.45f; // eases from the song select dim
+    storyboardOn_ = ctx.settings.showStoryboard;
+    if (storyboardOn_) storyboard_.load(song.folder, text, map_.formatVersion);
+    else storyboard_.unload();
     restart(ctx);
     return true;
 }
@@ -225,14 +229,19 @@ void PlayScreen::restart(AppContext& ctx) {
         musicStarted_ = true;
     }
     clock_.reset(startTime_);
+    storyboard_.resetSamples(startTime_);
     raw_.clear();
     ctx.input.start();
     ctx.input.drain(raw_);
     raw_.clear();
 }
 
+bool PlayScreen::passing() const { return game_.score().health >= 0.5; } // lazer's storyboard pass/fail
+
 void PlayScreen::leave(AppContext& ctx, bool keepMusic) {
     ctx.input.stop();
+    storyboard_.unload();
+    backgrounds().setBlur(0);
     // After a clear the track keeps playing into results and song select, like lazer.
     if (!keepMusic) ctx.music.close();
 }
@@ -460,6 +469,8 @@ ScreenId PlayScreen::update(AppContext& ctx, const FrameInput& in) {
 
     now_ = gameTimeAt(svcGetSystemTick(), ctx);
 
+    if (state_ == State::Playing && storyboardOn_) storyboard_.playSamples(now_, passing());
+
     if (state_ == State::Playing) {
         if (in.down & KEY_START) {
             togglePause(ctx, true);
@@ -517,11 +528,13 @@ ScreenId PlayScreen::update(AppContext& ctx, const FrameInput& in) {
 }
 
 void PlayScreen::draw(AppContext& ctx) {
-    // Background dimmed like lazer's default (70%), lighter during breaks.
+    // Background dim from the settings (lazer's default is 70%), lighter during breaks.
     bool inBreak = false;
     for (const auto& b : map_.breaks) inBreak = inBreak || (now_ >= b.start && now_ < b.end);
-    float target = inBreak ? 0.4f : 0.7f;
+    float dim = ctx.settings.backgroundDimPercent / 100.0f;
+    float target = inBreak ? std::max(0.0f, dim - 0.3f) : dim;
     bgDim_ += (target - bgDim_) * 0.08f;
+    if (storyboardOn_) storyboard_.prepare();
     beginTop(theme::background);
     drawHud(ctx);
     beginBottom(theme::background);
@@ -685,7 +698,17 @@ void PlayScreen::drawPlayfield(AppContext&) {
 
 void PlayScreen::drawHud(AppContext& ctx) {
     rectGradientV(0, 0, kTopWidth, kScreenHeight, theme::backgroundTop, theme::background);
-    backgrounds().drawTop(bgDim_);
+    // Storyboards draw on the top screen, over the background unless they
+    // show it themselves (lazer: ReplacesBackground).
+    const bool sb = storyboardOn_ && storyboard_.hasSprites();
+    if (!(sb && storyboard_.replacesBackground(song_ ? song_->backgroundPath() : std::string())))
+        backgrounds().drawTop(bgDim_);
+    if (sb) {
+        storyboard_.drawLayers(now_, passing(), bgDim_);
+        // The playfield is on the other screen, so the Overlay layer (above
+        // the playfield, below the HUD in lazer) follows straight away.
+        storyboard_.drawOverlay(now_, bgDim_);
+    }
     const core::ScoreState& s = game_.score();
 
     // Health bar (hidden with No Fail unless the setting keeps it, like lazer).

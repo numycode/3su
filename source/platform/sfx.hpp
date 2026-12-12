@@ -40,6 +40,11 @@ public:
     // A beatmap hit sample: beatmap folder first, then skin, then default.
     void play(const core::SampleRequest& r, float pan = 0.0f);
 
+    // A storyboard sample: a file in the beatmap folder (subfolders allowed).
+    // preload() loads it now so playing it later does not touch the SD card.
+    void playBeatmapFile(const std::string& relPath, float volume);
+    void preloadBeatmapFile(const std::string& relPath);
+
     // Beatmap samples come from this folder until the next call (or clear).
     void setBeatmapFolder(const std::string& folder);
     void clearBeatmapSounds();
@@ -49,6 +54,7 @@ private:
     Sfx() = default;
     const Sound* skinSound(const std::string& name);
     const Sound* beatmapSound(const std::string& file);
+    const Sound* beatmapPathSound(const std::string& relPath);
     void start(const Sound* s, float volume, float pan);
 
     std::unordered_map<std::string, Sound> skin_;    // name -> sound (data null: none)

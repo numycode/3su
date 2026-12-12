@@ -382,6 +382,10 @@ void Settings::parse(const std::string& text) {
         else if (key == "health_with_no_fail") showHealthWhenNoFail = value == "1";
         else if (key == "buttons_click") buttonsClick = value == "1";
         else if (key == "pad_cursor") padCursor = value == "1";
+        else if (key == "background_dim") backgroundDimPercent = std::clamp(std::atoi(value.c_str()), 0, 100);
+        else if (key == "background_blur") backgroundBlurPercent = std::clamp(std::atoi(value.c_str()), 0, 100);
+        else if (key == "storyboard") showStoryboard = value == "1";
+        else if (key == "video") showVideo = value == "1";
         else if (key == "perf_overlay") perfOverlay = value == "1";
         else if (key == "mods") mods = static_cast<uint32_t>(std::strtoul(value.c_str(), nullptr, 10));
         else if (key == "last_song") lastSong = value;
@@ -406,6 +410,10 @@ std::string Settings::serialize() const {
     out += std::string("health_with_no_fail=") + (showHealthWhenNoFail ? "1" : "0") + "\n";
     out += std::string("buttons_click=") + (buttonsClick ? "1" : "0") + "\n";
     out += std::string("pad_cursor=") + (padCursor ? "1" : "0") + "\n";
+    std::snprintf(buf, sizeof(buf), "background_dim=%d\nbackground_blur=%d\n", backgroundDimPercent, backgroundBlurPercent);
+    out += buf;
+    out += std::string("storyboard=") + (showStoryboard ? "1" : "0") + "\n";
+    out += std::string("video=") + (showVideo ? "1" : "0") + "\n";
     out += std::string("perf_overlay=") + (perfOverlay ? "1" : "0") + "\n";
     out += "last_song=" + lastSong + "\n";
     return out;

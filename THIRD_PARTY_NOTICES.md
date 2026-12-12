@@ -15,6 +15,8 @@ Only code was ported. No assets, names or branding from that project are used.
 | `source/core/mods.*` | `osu.Game/Rulesets/Mods/ModEasy.cs`, `ModEasyWithExtraLives.cs`, `ModHardRock.cs`, `ModNoFail.cs`, `ModSuddenDeath.cs`, `ModPerfect.cs`, `ModFailCondition.cs`, `ModDoubleTime.cs`, `ModHalfTime.cs`, `ModNightcore.cs`, `ModRateAdjust.cs`, `ModRelax.cs`, `osu.Game.Rulesets.Osu/Mods/OsuModEasy.cs`, `OsuModHardRock.cs`, `OsuModHidden.cs`, `OsuModRelax.cs`, `osu.Game.Rulesets.Osu/Scoring/OsuScoreMultiplierCalculatorV2.cs` |
 | `source/core/hitsounds.*`, `source/core/beatmap.*` (hit samples) | `osu.Game/Rulesets/Objects/Legacy/ConvertHitObjectParser.cs`, `osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs` |
 | `source/core/gameplay.*` | `osu.Game.Rulesets.Osu/UI/StartTimeOrderedHitPolicy.cs`, `Objects/Drawables/DrawableHitCircle.cs`, `SliderInputManager.cs`, `DrawableSpinner.cs`, `SpinnerSpinHistory.cs`, `Skinning/Default/SpinnerRotationTracker.cs` |
+| `source/core/storyboard.*` (ported from commit `6de01889181489597befc0aa2e6b2477b8cfd571`) | `osu.Game/Beatmaps/Formats/LegacyStoryboardDecoder.cs`, `osu.Game/Storyboards/StoryboardSprite.cs`, `StoryboardAnimation.cs`, `Commands/StoryboardCommand.cs`, `StoryboardCommandGroup.cs`, `StoryboardLoopingGroup.cs`, `StoryboardFlipHCommand.cs`, `StoryboardBlendingParametersCommand.cs`, `Storyboard.cs`, `Drawables/DrawableStoryboard.cs`, `osu.Game/Beatmaps/Legacy/LegacyOrigins.cs`, `LegacyStoryLayer.cs`, `LegacyEventType.cs` |
+| `source/ui/play_screen.cpp` (legacy slider ball, from commit `6de0188`) | `osu.Game.Rulesets.Osu/Skinning/Legacy/LegacySliderBall.cs`, `osu.Game.Rulesets.Osu/Objects/Drawables/DrawableSliderBall.cs` |
 
 Changes for the 3DS (touch input, fixed-step simulation) are marked `3su:` in the code.
 
@@ -52,3 +54,31 @@ code licence. The licence text is in
 file list in [resources/osu-resources/README.md](resources/osu-resources/README.md).
 They are packed into the `.3dsx` RomFS, together with that licence and notice.
 
+## osu-framework easing curves (ppy/osu-framework)
+
+`source/core/easing.cpp` is a C++ port of `osu.Framework/Graphics/Transforms/DefaultEasingFunction.cs`
+and the numbering of `osu.Framework/Graphics/Easing.cs` from
+[ppy/osu-framework](https://github.com/ppy/osu-framework) at commit
+`fe47c276c0e980b9e5eee2ac27bcf2a33ee281b3`, under the MIT licence below.
+
+```
+Copyright (c) 2024 ppy Pty Ltd <contact@ppy.sh>.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```

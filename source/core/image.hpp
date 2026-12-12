@@ -28,6 +28,10 @@ int decodeScaleDenominator(int sw, int sh, int dw, int dh);
 void tileRgb565(const RgbImage& img, int texW, int texH, uint16_t* out);
 size_t tiledIndex(int x, int y, int texW);
 
+// Blur in place: three box blur passes each way (close to a Gaussian with
+// sigma about `radius`). Edges clamp. radius <= 0 leaves the image as is.
+void blurRgb(RgbImage& img, int radius);
+
 // Skin sprites keep their alpha channel.
 struct RgbaImage {
     int width = 0, height = 0;

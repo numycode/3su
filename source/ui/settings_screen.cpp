@@ -29,6 +29,10 @@ enum ItemId {
     kHitErrorMeter,
     kJudgementCounts,
     kHealthNoFail,
+    kBackgroundDim,
+    kBackgroundBlur,
+    kStoryboard,
+    kVideo,
     kButtonsClick,
     kPadCursor,
     kPerfOverlay,
@@ -50,6 +54,14 @@ const Item kItems[kItemCount] = {
     {"Gameplay", "Hit error meter", "Show the timing bar under the score on the top screen.", Kind::Toggle},
     {"Gameplay", "Judgement counter", "Show Great/Ok/Meh/Miss counts on the top screen.", Kind::Toggle},
     {"Gameplay", "Health bar with No Fail", "Keep showing the health bar when you cannot fail.", Kind::Toggle},
+    {"Background", "Background dim", "How dark the background, storyboard and video are during play (lighter in breaks).",
+     Kind::Slider},
+    {"Background", "Background blur", "Blur the beatmap background during play.", Kind::Slider},
+    {"Background", "Storyboard", "Show the beatmap's storyboard on the top screen during play.", Kind::Toggle},
+    {"Background", "Video",
+     "Play the beatmap's background video during play (New 3DS only; low resolution). Other models keep the still "
+     "background.",
+     Kind::Toggle},
     {"Input", "Buttons click", "Face buttons, D-pad, L and R click at the stylus position while you touch the screen.",
      Kind::Toggle},
     {"Input", "Circle pad cursor",
@@ -83,6 +95,8 @@ bool toggleValue(const platform::Settings& s, int id) {
     case kHealthNoFail: return s.showHealthWhenNoFail;
     case kButtonsClick: return s.buttonsClick;
     case kPadCursor: return s.padCursor;
+    case kStoryboard: return s.showStoryboard;
+    case kVideo: return s.showVideo;
     case kPerfOverlay: return s.perfOverlay;
     default: return false;
     }
@@ -95,6 +109,8 @@ void flip(platform::Settings& s, int id) {
     case kHealthNoFail: s.showHealthWhenNoFail = !s.showHealthWhenNoFail; break;
     case kButtonsClick: s.buttonsClick = !s.buttonsClick; break;
     case kPadCursor: s.padCursor = !s.padCursor; break;
+    case kStoryboard: s.showStoryboard = !s.showStoryboard; break;
+    case kVideo: s.showVideo = !s.showVideo; break;
     case kPerfOverlay: s.perfOverlay = !s.perfOverlay; break;
     default: break;
     }
@@ -115,6 +131,12 @@ float sliderValue(const platform::Settings& s, int id, char* buf, size_t n) {
     case kPlayfieldScale:
         std::snprintf(buf, n, "%d%%", s.playfieldScalePercent);
         return (s.playfieldScalePercent - 50) / 12.0f;
+    case kBackgroundDim:
+        std::snprintf(buf, n, "%d%%", s.backgroundDimPercent);
+        return s.backgroundDimPercent / 100.0f;
+    case kBackgroundBlur:
+        std::snprintf(buf, n, "%d%%", s.backgroundBlurPercent);
+        return s.backgroundBlurPercent / 100.0f;
     default: buf[0] = 0; return 0.0f;
     }
 }
@@ -126,6 +148,8 @@ void setSlider(platform::Settings& s, int id, float t) {
     case kEffectVolume: s.effectVolume = static_cast<float>(static_cast<int>(t * 20.0f + 0.5f)) / 20.0f; break;
     case kAudioOffset: s.audioOffsetMs = static_cast<int>((t * 600.0f - 300.0f) / 5.0f + (t >= 0.5f ? 0.5f : -0.5f)) * 5; break;
     case kPlayfieldScale: s.playfieldScalePercent = 50 + static_cast<int>(t * 12.0f + 0.5f); break;
+    case kBackgroundDim: s.backgroundDimPercent = static_cast<int>(t * 20.0f + 0.5f) * 5; break;
+    case kBackgroundBlur: s.backgroundBlurPercent = static_cast<int>(t * 20.0f + 0.5f) * 5; break;
     default: break;
     }
 }
@@ -136,6 +160,8 @@ void stepSlider(platform::Settings& s, int id, int dir) {
     case kEffectVolume: s.effectVolume = std::clamp(s.effectVolume + 0.05f * dir, 0.0f, 1.0f); break;
     case kAudioOffset: s.audioOffsetMs = std::clamp(s.audioOffsetMs + 5 * dir, -300, 300); break;
     case kPlayfieldScale: s.playfieldScalePercent = std::clamp(s.playfieldScalePercent + dir, 50, 62); break;
+    case kBackgroundDim: s.backgroundDimPercent = std::clamp(s.backgroundDimPercent + 5 * dir, 0, 100); break;
+    case kBackgroundBlur: s.backgroundBlurPercent = std::clamp(s.backgroundBlurPercent + 5 * dir, 0, 100); break;
     default: break;
     }
 }

@@ -10,12 +10,14 @@ add_library(3su_core STATIC
     source/core/beatmap.cpp
     source/core/curve.cpp
     source/core/difficulty.cpp
+    source/core/easing.cpp
     source/core/gameplay.cpp
     source/core/hitsounds.cpp
     source/core/image.cpp
     source/core/mods.cpp
     source/core/pcm.cpp
     source/core/score.cpp
+    source/core/storyboard.cpp
     source/core/zip.cpp
 )
 find_package(ZLIB REQUIRED)

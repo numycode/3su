@@ -83,6 +83,11 @@ struct Settings {
     bool showHitErrorMeter = true;
     bool showJudgementCounts = true;
     bool showHealthWhenNoFail = true; // lazer: ShowHealthDisplayWhenCantFail
+    // Background (lazer: DimLevel, BlurLevel, ShowStoryboard; video has its own switch here).
+    int backgroundDimPercent = 70;  // 0..100
+    int backgroundBlurPercent = 0;  // 0..100
+    bool showStoryboard = true;
+    bool showVideo = true;          // New 3DS only; others keep the still background
     // Input.
     bool buttonsClick = true;          // face buttons/D-pad/L/R click while the stylus touches
     bool padCursor = false;            // aim with the circle pad, click with buttons (no stylus needed)

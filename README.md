@@ -42,7 +42,13 @@ Early. Today it has:
   ticks, reverse arrows and cursor from `sdmc:/3ds/3su/skin/` (`name@2x.png` or
   `name.png`) or the bundled set, with procedural drawing as the fallback.
 - Beatmap background images (JPEG or PNG) behind song select, gameplay and results,
-  decoded on a worker thread and cross-faded; dimmed during play and lighter in breaks.
+  decoded on a worker thread and cross-faded. Background dim and blur are settings (dim
+  is lighter in breaks).
+- Storyboards on the top screen (the map's [Events] and the folder's `.osb`): sprites and
+  animations on all layers, every command type and easing, loops, variables, additive
+  blending, flips and storyboard samples, with lazer's pass/fail layer rule. Images are
+  decoded on a worker thread within a texture budget. Trigger groups are not played yet.
+  On/off in Settings.
 - Mods with lazer's rules and score multipliers: Easy (with two extra lives), No Fail,
   Half Time, Hard Rock (with the vertical flip), Sudden Death, Perfect, Double Time,
   Nightcore, Hidden, Relax and Autoplay, picked in a mod select overlay. DT and HT

@@ -55,6 +55,7 @@ struct FrameStats {
 };
 const FrameStats& lastFrameStats();
 size_t vertexBudgetLeft(); // vertices left in this frame's citro2d buffer
+void countVertices(size_t n); // for drawing done directly with citro2d
 
 // Frame lifecycle.
 void init();

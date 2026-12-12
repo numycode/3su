@@ -1,0 +1,127 @@
+#pragma once
+
+// Storyboards from a beatmap's [Events] section and its .osb file: sprites,
+// animations and samples with their commands, evaluated at a given time.
+//
+// Parsing and command semantics are ported from osu!lazer's
+// LegacyStoryboardDecoder, StoryboardSprite and StoryboardCommandGroup /
+// StoryboardLoopingGroup (MIT, ppy Pty Ltd); see THIRD_PARTY_NOTICES.md.
+// Trigger groups (T) are parsed and skipped: their commands never run.
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace core {
+
+enum class SbLayer : uint8_t { Background = 0, Fail, Pass, Foreground, Overlay, Count };
+
+// Legacy origins; the sprite's position is this point of its image.
+enum class SbOrigin : uint8_t { TopLeft, TopCentre, TopRight, CentreLeft, Centre, CentreRight, BottomLeft, BottomCentre, BottomRight };
+
+template <typename T>
+struct SbCommand {
+    double start = 0, end = 0;
+    int easing = 0;
+    T from{}, to{};
+};
+
+struct SbVec {
+    float x = 0, y = 0;
+};
+struct SbColour {
+    float r = 1, g = 1, b = 1;
+};
+
+// One property's commands, sorted by (start, end). Loops are expanded.
+template <typename T>
+struct SbTrack {
+    std::vector<SbCommand<T>> cmds;
+    bool empty() const { return cmds.empty(); }
+};
+
+struct SbTracks {
+    SbTrack<float> mx, my, scale, rotation, alpha;
+    SbTrack<SbVec> vscale;
+    SbTrack<SbColour> colour;
+    SbTrack<bool> additive, flipH, flipV;
+    bool empty() const;
+};
+
+struct SbSprite {
+    SbLayer layer = SbLayer::Foreground;
+    SbOrigin origin = SbOrigin::TopLeft;
+    std::string path; // relative to the beatmap folder, as written ('/' separators)
+    float x = 0, y = 0;
+    // Animations: path "a.png" with frameCount 3 uses a0.png, a1.png, a2.png.
+    int frameCount = 0; // 0 for a plain sprite
+    double frameDelay = 0;
+    bool loopOnce = false;
+
+    SbTracks tracks; // loops are merged in by finalizeStoryboard
+    struct Loop {
+        double start = 0;
+        int iterations = 1;
+        SbTracks tracks; // times relative to `start`
+    };
+    std::vector<Loop> loops; // emptied by finalizeStoryboard
+
+    double startTime = 0, endTime = 0; // when it can be visible (lazer's StartTime / EndTimeForDisplay)
+    double animStart = 0;              // earliest command: where the animation starts
+
+};
+
+struct SbSample {
+    double time = 0;
+    SbLayer layer = SbLayer::Foreground;
+    std::string path;
+    int volume = 100;
+};
+
+// What the drawable looks like at a time (storyboard space: 640x480, or the
+// 854-wide widescreen area starting at x = -107).
+struct SbState {
+    float x = 0, y = 0;
+    float scaleX = 1, scaleY = 1;
+    float rotation = 0; // radians, clockwise
+    float alpha = 1;
+    SbColour colour;
+    bool additive = false, flipH = false, flipV = false;
+};
+
+struct Storyboard {
+    std::vector<SbSprite> sprites; // file order (later ones draw on top within a layer)
+    std::vector<SbSample> samples; // sorted by time
+    std::string videoPath;         // from a Video event, if any
+    double videoOffset = 0;
+    bool widescreen = false;
+    bool empty() const { return sprites.empty() && samples.empty() && videoPath.empty(); }
+};
+
+// Parse one file's text (a .osu or a .osb) into `sb`, appending. Variables
+// ([Variables]) apply within that file. Bad lines are skipped.
+// `formatVersion` matters for old animation frame delays (< 6).
+void parseStoryboard(const std::string& text, Storyboard& sb, int formatVersion = 14);
+
+// Finish after all files are parsed: sorts tracks, expands loops, computes
+// start and end times and sorts samples.
+void finalizeStoryboard(Storyboard& sb);
+
+// The sprite's state at `time`. Before a property's first command the first
+// command's start value applies.
+SbState evaluate(const SbSprite& s, double time);
+
+// The animation frame shown at `time` (0 for plain sprites).
+int animationFrame(const SbSprite& s, double time);
+
+// "a.png", 2 -> "a2.png"
+std::string animationFramePath(const std::string& path, int frame);
+
+// Offset (fraction of width/height) of the origin point from the top left.
+void originOffset(SbOrigin o, float& fx, float& fy);
+
+// True if a sprite uses this file (case-insensitive, '\' or '/'), so the
+// storyboard replaces the beatmap background (lazer: ReplacesBackground).
+bool storyboardUsesFile(const Storyboard& sb, const std::string& file);
+
+} // namespace core

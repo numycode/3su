@@ -11,6 +11,7 @@
 #include "input.hpp"
 #include "mod_select.hpp"
 #include "storage.hpp"
+#include "storyboard_view.hpp"
 
 namespace ui {
 
@@ -126,6 +127,9 @@ private:
     int lastCombo_ = 0;
     double comboPulse_ = -1e9;
     float bgDim_ = 0.7f;
+    StoryboardView storyboard_;
+    bool storyboardOn_ = false;
+    bool passing() const;
     u64 loadTick_ = 0;
     int retries_ = 0;
     core::Vec2 padCursor_;   // circle pad cursor, osu!px

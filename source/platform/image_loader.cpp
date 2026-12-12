@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace platform {
@@ -80,7 +81,67 @@ bool decodePng(const std::vector<unsigned char>& data, int w, int h, core::RgbIm
     return !out.rgb.empty();
 }
 
+// Largest JPEG decode denominator that keeps the longer side >= maxSide.
+int rgbaDenominator(int w, int h, int maxSide) {
+    int big = std::max(w, h);
+    int d = 1;
+    while (d < 8 && big / (d * 2) >= maxSide) d *= 2;
+    return d;
+}
+
 } // namespace
+
+bool decodeImageRgba(const std::string& path, int maxSide, core::RgbaImage& out, int& origW, int& origH) {
+    std::vector<unsigned char> data;
+    if (!readFile(path, data)) return false;
+    out = {};
+    if (data.size() > 3 && data[0] == 0xFF && data[1] == 0xD8) {
+        tjhandle tj = tj3Init(TJINIT_DECOMPRESS);
+        if (!tj) return false;
+        bool ok = false;
+        if (tj3DecompressHeader(tj, data.data(), data.size()) == 0) {
+            origW = tj3Get(tj, TJPARAM_JPEGWIDTH);
+            origH = tj3Get(tj, TJPARAM_JPEGHEIGHT);
+            tjscalingfactor sf{1, rgbaDenominator(origW, origH, maxSide)};
+            tj3SetScalingFactor(tj, sf);
+            tj3Set(tj, TJPARAM_FASTUPSAMPLE, 1);
+            int sw = TJSCALED(origW, sf), sh = TJSCALED(origH, sf);
+            if (sw > 0 && sh > 0 && static_cast<size_t>(sw) * static_cast<size_t>(sh) <= kMaxPngPixels) {
+                out.width = sw;
+                out.height = sh;
+                out.rgba.resize(static_cast<size_t>(sw) * static_cast<size_t>(sh) * 4);
+                ok = tj3Decompress8(tj, data.data(), data.size(), out.rgba.data(), sw * 4, TJPF_RGBA) == 0 ||
+                     tj3GetErrorCode(tj) == TJERR_WARNING;
+            }
+        }
+        tj3Destroy(tj);
+        if (!ok) return false;
+    } else if (data.size() > 8 && std::memcmp(data.data(), "\x89PNG", 4) == 0) {
+        png_image img;
+        std::memset(&img, 0, sizeof(img));
+        img.version = PNG_IMAGE_VERSION;
+        if (!png_image_begin_read_from_memory(&img, data.data(), data.size())) return false;
+        if (img.width == 0 || img.height == 0 || static_cast<size_t>(img.width) * img.height > kMaxPngPixels) {
+            png_image_free(&img);
+            return false;
+        }
+        img.format = PNG_FORMAT_RGBA;
+        origW = static_cast<int>(img.width);
+        origH = static_cast<int>(img.height);
+        out.width = origW;
+        out.height = origH;
+        out.rgba.resize(PNG_IMAGE_SIZE(img));
+        if (!png_image_finish_read(&img, nullptr, out.rgba.data(), 0, nullptr)) {
+            png_image_free(&img);
+            return false;
+        }
+    } else {
+        return false;
+    }
+    out = core::shrinkRgba(out, maxSide);
+    core::bleedTransparent(out);
+    return true;
+}
 
 bool decodeImageFile(const std::string& path, int w, int h, core::RgbImage& out, std::string* error) {
     std::vector<unsigned char> data;
@@ -152,8 +213,17 @@ void BackgroundLoader::run() {
         hasPending_ = false;
         LightLock_Unlock(&lock_);
 
+        // "file\x01radius" asks for a blurred copy.
+        std::string file = path;
+        int blur = 0;
+        size_t mark = path.find('\x01');
+        if (mark != std::string::npos) {
+            file = path.substr(0, mark);
+            blur = std::atoi(path.c_str() + mark + 1);
+        }
         core::RgbImage img;
-        bool ok = !path.empty() && decodeImageFile(path, kWidth, kHeight, img);
+        bool ok = !file.empty() && decodeImageFile(file, kWidth, kHeight, img);
+        if (ok && blur > 0) core::blurRgb(img, blur);
         tiled.assign(static_cast<size_t>(kTexWidth) * kTexHeight, 0);
         if (ok) core::tileRgb565(img, kTexWidth, kTexHeight, tiled.data());
 

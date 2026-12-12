@@ -17,13 +17,18 @@ namespace platform {
 // Decode an image file and scale it to cover w x h. JPEG or PNG by content.
 bool decodeImageFile(const std::string& path, int w, int h, core::RgbImage& out, std::string* error = nullptr);
 
+// Decode a JPEG or PNG with alpha, shrunk so neither side exceeds maxSide.
+// origW/origH get the file's own size (what storyboards lay out with).
+bool decodeImageRgba(const std::string& path, int maxSide, core::RgbaImage& out, int& origW, int& origH);
+
 class BackgroundLoader {
 public:
     static constexpr int kWidth = 400, kHeight = 240;   // top screen
     static constexpr int kTexWidth = 512, kTexHeight = 256;
 
     ~BackgroundLoader();
-    // Ask for an image; only the latest request is delivered.
+    // Ask for an image ("file", or "file\x01radius" for a blurred copy);
+    // only the latest request is delivered.
     void request(const std::string& path);
     // A finished image for the latest request: tiled RGB565, kTexWidth x
     // kTexHeight. `ok` is false when the file could not be decoded.
