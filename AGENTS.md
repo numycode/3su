@@ -168,7 +168,7 @@ the binary and a systemd unit (example in `server/README.md`).
   4:3 clip of non-widescreen storyboards (GPU scissor, x 40..360).
 - Video: MVD access from the Homebrew Launcher, colour/byte order, scaling
   above 512 px, B-frame order, sync and seeking.
-- All skin visuals (kiai flash, follow-circle animations, circle triangles, Argon spinner), `.osk` import on SD, skin preview performance.
+- All skin visuals (Argon judgements with ring bursts, Argon reverse-arrow pulse, kiai flash, follow-circle animations, circle triangles, Argon spinner), `.osk` import on SD, skin preview performance.
 - UDS: host/scan/join, chat, beacon data, peers, timeouts, start sync (also on a
   map with no lead-in, where the music now waits for the shared zero),
   8 players.

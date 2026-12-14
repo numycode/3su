@@ -8,6 +8,7 @@
 // Positions are screen pixels; `r` is the hit circle radius on screen.
 
 #include "gfx.hpp"
+#include "score.hpp"
 #include "vec2.hpp"
 
 namespace ui::look {
@@ -79,5 +80,9 @@ struct SpinnerLook {
 bool spinner(const SpinnerLook& sp);
 // Gameplay cursor; `scale` is the playfield scale (screen px per osu!px).
 void cursor(core::Vec2 c, float scale);
+
+// A judgement popup `age` ms after the hit, at playfield scale `unit` (screen
+// px per osu! pixel). False if the skin has no own look (the caller draws text).
+bool judgement(core::Vec2 p, core::Judgement j, double age, float unit, uint32_t seed, Rgba colour);
 
 } // namespace ui::look

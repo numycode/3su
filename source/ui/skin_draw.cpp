@@ -16,7 +16,7 @@ using core::Vec2;
 
 constexpr float kPi = 3.14159265358979f;
 // osu.Framework Easing numbers.
-constexpr int kOutQuad = 4, kOutQuint = 13, kOutElasticHalf = 26;
+constexpr int kEaseIn = 2, kOutQuad = 4, kInQuint = 12, kOutQuint = 13, kOutElasticHalf = 26;
 
 float ease(int easing, double t) { return static_cast<float>(core::applyEasing(easing, std::clamp(t, 0.0, 1.0))); }
 float clampf(double v) { return static_cast<float>(std::clamp(v, 0.0, 1.0)); }
@@ -108,10 +108,10 @@ void argonBall(Vec2 b, float r, Rgba combo, float angle) {
     ring(b.x, b.y, rad, kGradient * u, Rgba(1, 1, 1, 1), 32);
     // The chevron (FontAwesome AngleRight) turns with the direction of travel.
     Vec2 d{std::cos(angle), std::sin(angle)}, n{-d.y, d.x};
-    float size = 18.0f * u;
-    Vec2 tip = b + d * (size * 0.45f);
-    Vec2 a = b - d * (size * 0.25f) + n * (size * 0.55f);
-    Vec2 c = b - d * (size * 0.25f) - n * (size * 0.55f);
+    // AngleRight at 48 units scaled (0.6, 0.8): about 15 wide and 24 tall.
+    Vec2 tip = b + d * (8.0f * u);
+    Vec2 a = b - d * (7.0f * u) + n * (12.0f * u);
+    Vec2 c = b - d * (7.0f * u) - n * (12.0f * u);
     line(a.x, a.y, tip.x, tip.y, std::max(1.5f, 5.0f * u), Rgba(1, 1, 1, 1));
     line(c.x, c.y, tip.x, tip.y, std::max(1.5f, 5.0f * u), Rgba(1, 1, 1, 1));
 }
@@ -128,12 +128,12 @@ void argonFollow(Vec2 b, float r, Rgba combo, float scale, float a) {
 void argonReverse(Vec2 at, Vec2 dir, float r, Rgba combo, float alpha, double time) {
     const float u = r / 64.0f;
     float angle = std::atan2(dir.y, dir.x);
-    const Skin& sk = skin();
-    // The edge piece hugs the circle on the side the slider continues from.
-    if (sk.has(LazerTex::RepeatEdge))
-        sk.draw(LazerTex::RepeatEdge, at.x, at.y, kOuterGradient * u, Rgba(1, 1, 1, alpha), angle);
-    // Pulse: a short scale-up on each beat-ish 300 ms loop.
-    float pulse = 1.0f + 0.15f * (1.0f - ease(kOutQuint, std::fmod(time, 300.0) / 300.0));
+    // A 300 ms loop: the arrow grows to 1.3 in 35 ms and settles back over
+    // 250 ms, while the edge piece moves 12 units back and returns.
+    constexpr double kOut = 35, kIn = 250, kLoop = 300;
+    double lt = std::fmod(std::max(0.0, time), kLoop);
+    float k = lt < kOut ? ease(1, lt / kOut) : 1.0f - ease(1, (lt - kOut) / kIn); // Easing.Out
+    float pulse = 1.0f + 0.3f * k;
     Vec2 n{-dir.y, dir.x};
     float w = 20.0f * u * pulse, h = 10.0f * u * pulse;
     // White pill (40x20).
@@ -141,16 +141,21 @@ void argonReverse(Vec2 at, Vec2 dir, float r, Rgba combo, float alpha, double ti
     circle(at.x + dir.x * (w - h), at.y + dir.y * (w - h), h, Rgba(1, 1, 1, alpha));
     line(at.x - dir.x * (w - h), at.y - dir.y * (w - h), at.x + dir.x * (w - h), at.y + dir.y * (w - h), 2 * h,
          Rgba(1, 1, 1, alpha));
-    // Double chevron in the darkened combo colour.
+    // Double chevron (AngleDoubleRight, 16 units) in the darkened combo colour.
     Rgba ic = darken(combo, 4).withAlpha(alpha);
-    float s = 6.0f * u * pulse, th = std::max(1.0f, 2.5f * u);
-    for (float off : {-3.0f * u, 3.0f * u}) {
+    float s = 3.5f * u * pulse, th = std::max(1.0f, 2.5f * u * pulse);
+    for (float off : {-3.0f * u * pulse, 3.0f * u * pulse}) {
         Vec2 c = at + dir * off;
-        Vec2 tip = c + dir * (s * 0.5f);
-        Vec2 a = c - dir * (s * 0.5f) + n * s, b = c - dir * (s * 0.5f) - n * s;
+        Vec2 tip = c + dir * s;
+        Vec2 a = c - dir * s + n * (s * 1.6f), b = c - dir * s - n * (s * 1.6f);
         line(a.x, a.y, tip.x, tip.y, th, ic);
         line(b.x, b.y, tip.x, tip.y, th, ic);
     }
+    // The edge piece hugs the circle on the side the slider continues from.
+    const Skin& sk = skin();
+    Vec2 edge = at - dir * (12.0f * u * k);
+    if (sk.has(LazerTex::RepeatEdge))
+        sk.draw(LazerTex::RepeatEdge, edge.x, edge.y, kOuterGradient * u, Rgba(1, 1, 1, alpha), angle);
 }
 
 void argonCursor(Vec2 c, float scale) {
@@ -608,6 +613,57 @@ void cursor(Vec2 c, float scale) {
     else if (k == SkinKind::Triangles) trianglesCursor(c, scale);
     else if (sk.has(Sprite::Cursor)) sk.draw(Sprite::Cursor, c.x, c.y, scale * 0.6f, Rgba(1, 1, 1, 1));
     else trianglesCursor(c, scale);
+}
+
+// ArgonJudgementPiece: additive text that fades in and grows, a burst of
+// rings for hits, and a drop for misses. Argon Pro hides Great.
+bool judgement(Vec2 p, core::Judgement j, double age, float unit, uint32_t seed, Rgba colour) {
+    const SkinKind k = skin().kind();
+    if (!isArgon(k)) return false;
+    if (age < 0 || age >= 1000 || (j == core::Judgement::Great && k == SkinKind::ArgonPro)) return true;
+    const char* label = j == core::Judgement::Great ? "GREAT"
+                        : j == core::Judgement::Ok  ? "OK"
+                        : j == core::Judgement::Meh ? "MEH"
+                                                    : "MISS";
+    // Bold 20 px font: caps about 14 units tall; the system font's are about 30 px at scale 1.
+    // 3su: never below 0.38 so it stays readable on the 3DS.
+    const float textScale = std::max(0.38f, 14.0f * unit / 30.0f);
+    if (j == core::Judgement::Miss) {
+        if (age >= 800) return true;
+        // shortcut: lazer also tilts the text by 40 degrees; the system font draws upright only.
+        float sc = age < 100 ? 1.6f - 0.6f * ease(kEaseIn, age / 100) : 1.0f;
+        float drop = 100.0f * unit * ease(kInQuint, age / 800);
+        textCentered(label, p.x, p.y + drop, textScale * sc, colour.withAlpha(1.0f - static_cast<float>(age / 800)));
+        return true;
+    }
+    const float piece = 1.0f - clampf(age / 800);
+    setAdditive(true);
+    // Ring explosion: small (9) and large (14) rings flying out from the centre.
+    int small = 4, large = 0;
+    float travel = 52.0f;
+    if (j == core::Judgement::Meh) small = 3, travel *= 0.3f;
+    else if (j == core::Judgement::Ok) travel *= 0.6f;
+    else large = 4;
+    const float ringAlpha = piece * (1.0f - ease(kOutQuint, age / 1000));
+    const float move = ease(kOutQuint, age / 600);
+    uint32_t rng = seed * 2654435761u + 1u;
+    auto next = [&rng] {
+        rng = rng * 1664525u + 1013904223u;
+        return static_cast<float>(rng >> 8) / 16777216.0f;
+    };
+    for (int i = 0; i < small + large; ++i) {
+        float dir = next() * 2.0f * kPi, dist = travel * (0.5f + 0.5f * next());
+        float d = dist * (0.3f + 0.7f * move) * unit;
+        float size = (i < small ? 9.0f : 14.0f) / 2 * unit;
+        if (ringAlpha > 0.01f)
+            ring(p.x + std::cos(dir) * d, p.y + std::sin(dir) * d, size, std::min(size, 4.0f * unit),
+                 colour.withAlpha(ringAlpha), 12);
+    }
+    float textAlpha = piece * ease(kOutQuint, age / 300);
+    float grow = 1.0f + 0.2f * ease(kOutQuint, age / 1800);
+    textCentered(label, p.x, p.y, textScale * grow, colour.withAlpha(textAlpha));
+    setAdditive(false);
+    return true;
 }
 
 } // namespace ui::look

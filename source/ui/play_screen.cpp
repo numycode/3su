@@ -672,15 +672,17 @@ void PlayScreen::drawPlayfield(AppContext&) {
         }
     }
 
-    // Judgement popups (Great is implied, so only the others show).
+    // Judgement popups: the skin's own (Argon), else text (Great is implied, so only the others show).
     const auto& events = game_.hitEvents();
     for (size_t i = events.size(); i-- > 0;) {
         const auto& e = events[i];
         double age = t - e.time;
-        if (age > 600.0) break;
-        if (age < 0.0 || e.judgement == core::Judgement::Great) continue;
-        float k = clamp01(age / 600.0);
+        if (age > 1000.0) break;
         core::Vec2 p = toScreen(e.pos);
+        if (look::judgement(p, e.judgement, age, kScale, static_cast<uint32_t>(i), judgementColor(e.judgement)))
+            continue;
+        if (age > 600.0 || age < 0.0 || e.judgement == core::Judgement::Great) continue;
+        float k = clamp01(age / 600.0);
         float scale = 0.55f + 0.1f * std::min(1.0f, k * 4.0f);
         textCentered(core::judgementName(e.judgement), p.x, p.y - k * 6.0f, scale,
                      judgementColor(e.judgement).fade(1.0f - k * k));
