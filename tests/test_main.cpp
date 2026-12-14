@@ -1440,7 +1440,14 @@ void testJsonAndListing() {
     using namespace core::listing;
     CHECK(urlEncode("a b/é") == "a%20b%2F%C3%A9");
     CHECK(searchUrl("freedom dive", 30) ==
-          "https://catboy.best/api/v2/search?query=freedom%20dive&limit=30&offset=30&mode=0");
+          "https://catboy.best/api/v2/search?query=freedom%20dive&limit=30&offset=30&mode=0"
+          "&sort=play_count:desc&status=1&status=2&status=3&status=4");
+    CHECK(searchUrl("x", 0, StatusFilter::Any, SortOrder::Relevance) ==
+          "https://catboy.best/api/v2/search?query=x&limit=30&offset=0&mode=0");
+    CHECK(searchUrl("x", 0, StatusFilter::Loved, SortOrder::Newest).find("&sort=ranked_date:desc&status=4") !=
+          std::string::npos);
+    CHECK(std::string(statusFilterName(StatusFilter::Ranked)) == "ranked" &&
+          std::string(sortOrderName(SortOrder::Plays)) == "most played");
     CHECK(downloadUrl(39804) == "https://catboy.best/d/39804n");
     CHECK(allowedUrl(downloadUrl(1)) && allowedUrl("https://central.catboy.best/d/1n") && allowedUrl("https://CATBOY.best:443/x"));
     CHECK(!allowedUrl("http://catboy.best/d/1") && !allowedUrl("https://osu.ppy.sh/beatmapsets/1/download"));
@@ -1453,14 +1460,17 @@ void testJsonAndListing() {
          {"id": 5, "version": "Taiko", "difficulty_rating": 3.0, "mode": "taiko", "mode_int": 1},
          {"id": 6, "version": "Easy", "difficulty_rating": 1.5, "mode_int": 0, "total_length": 250}]},
       {"id": 7, "title": "Mania only", "beatmaps": [{"id": 8, "mode_int": 3}]},
-      {"id": "nope"}, 5, {"id": 9, "title": "No maps"}
+      {"id": "nope"}, 5, {"id": 9, "title": "No maps"},
+      {"id": 10, "title": "Loved", "ranked": 4, "play_count": 1e30, "favourite_count": -3,
+       "beatmaps": [{"id": 11, "mode_int": 0}]}
     ])";
     std::vector<RemoteSet> sets;
-    CHECK(parseSearch(answer, sets) && sets.size() == 1);
+    CHECK(parseSearch(answer, sets) && sets.size() == 2);
+    if (sets.size() == 2) CHECK(sets[1].status == "loved" && sets[1].playCount == 1000000000000000LL && sets[1].favourites == 0);
     if (!sets.empty()) {
         CHECK(sets[0].id == 39804 && sets[0].artist == "xi" && sets[0].maps.size() == 2);
         CHECK(sets[0].maps.size() == 2 && sets[0].maps[0].version == "Easy" && sets[0].maps[1].id == 129891);
-        CHECK(sets[0].lengthSec == 258);
+        CHECK(sets[0].lengthSec == 258 && sets[0].status == "ranked" && sets[0].playCount == 0);
         CHECK(archiveName(sets[0]) == "39804 xi - FREEDOM DiVE.osz");
     }
     CHECK(!parseSearch("{\"error\":\"x\"}", sets) && sets.empty());

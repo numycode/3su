@@ -117,7 +117,10 @@ container was blocked, so hardware testing is done by numycode on a New 2DS XL.
   default; prompted on first use; START in the online lobby changes it).
 - Beatmap listing (Get in song select): search Mino, background and audio
   preview, download the no-video `.osz` to `songs/`; going back imports it
-  and rescans. Endpoints: `/api/v2/search?query=&limit=&offset=&mode=0`,
+  and rescans. L cycles the status filter (default leaderboard: status
+  1,2,3,4), R the sort (default `play_count:desc`); rows show status, plays
+  and a star-coloured dot per difficulty, as lazer's cards. Endpoints:
+  `/api/v2/search?query=&limit=&offset=&mode=0&sort=&status=`,
   `/d/{setId}n`, `/preview/audio/{beatmapId}`,
   `/preview/background/{beatmapId}`. The CA list is `data/cacert.pem`
   (certifi, MPL-2.0), embedded with bin2o. App version: `APP_VERSION` in the
@@ -189,7 +192,7 @@ the binary and a systemd unit (example in `server/README.md`).
   relay closes a room when node 1 leaves, so it needs a relay protocol
   change (numycode's call). Chat lines are sent once (a lost UDS frame
   loses the line).
-- Beatmap listing: no status/star filters, no fallback mirror (osu.direct,
+- Beatmap listing: no star-range filter, no fallback mirror (osu.direct,
   Sayobot) yet.
 - Release and Universal Updater listing: prepared, not done (RELEASING.md).
   Publishing a release or submitting to Universal-DB needs numycode's own

@@ -3,7 +3,9 @@
 // The in-game beatmap listing: searches and downloads go to Mino
 // (catboy.best), a community beatmap mirror. Never to official osu! servers.
 // Endpoints as Mino's API and its public clients use them:
-//   GET /api/v2/search?query=&limit=&offset=&mode=   array of beatmap sets
+//   GET /api/v2/search?query=&limit=&offset=&mode=&sort=field:dir&status=N...
+//       array of beatmap sets; status repeats, numbers as osu!'s ranked field
+//       (sort and status names as osu-droid's and Interlude's Mino clients send them)
 //   GET /d/{setId}n                                  .osz without video
 //   GET /preview/audio/{beatmapId}, /preview/background/{beatmapId}
 // Mino answers 403 to requests without an app User-Agent.
@@ -24,14 +26,22 @@ struct RemoteMap {
 
 struct RemoteSet {
     int id = 0;
-    std::string title, artist, creator, status;
+    std::string title, artist, creator, status; // status: "ranked", "loved", ...
     double bpm = 0.0;
+    long long playCount = 0, favourites = 0;
     int lengthSec = 0;
     std::vector<RemoteMap> maps; // standard-mode difficulties, easiest first
 };
 
 std::string urlEncode(const std::string& s);
-std::string searchUrl(const std::string& query, int offset);
+// What the listing asks for, after lazer's listing filters.
+enum class StatusFilter { Leaderboard, Ranked, Loved, Any, Count }; // Leaderboard: ranked, approved, qualified, loved
+enum class SortOrder { Plays, Relevance, Newest, Favourites, Count };
+const char* statusFilterName(StatusFilter f);
+const char* sortOrderName(SortOrder s);
+
+std::string searchUrl(const std::string& query, int offset, StatusFilter status = StatusFilter::Leaderboard,
+                      SortOrder sort = SortOrder::Plays);
 std::string downloadUrl(int setId);
 std::string previewAudioUrl(int beatmapId);
 std::string previewBackgroundUrl(int beatmapId);

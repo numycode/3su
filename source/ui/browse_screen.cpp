@@ -30,6 +30,8 @@ void button(const Box& b, const char* label, Rgba fill, Rgba fg, float textScale
 }
 
 constexpr float kFooterY = 204.0f, kListTop = 26.0f, kRowH = 30.0f;
+const Box kStatusChip{140, 3, 84, 18};
+const Box kSortChip{228, 3, 86, 18};
 const Box kSearchButton{4, 208, 76, 28};
 const Box kPreviewButton{82, 208, 76, 28};
 const Box kGetButton{160, 208, 80, 28};
@@ -51,6 +53,51 @@ void clearCache() {
         std::remove((std::string(kCacheDir) + "/" + n).c_str());
     }
     closedir(d);
+}
+
+// Lazer's star rating spectrum and status colours (OsuColour.cs, commit 6de0188).
+Rgba starColour(double stars) {
+    static const struct { float at; unsigned hex; } kSpectrum[] = {
+        {0.1f, 0xaaaaaa}, {0.1f, 0x4290fb}, {1.25f, 0x4fc0ff}, {2.0f, 0x4fffd5}, {2.5f, 0x7cff4f}, {3.3f, 0xf6f05c},
+        {4.2f, 0xff8068}, {4.9f, 0xff4e6f}, {5.8f, 0xc645b8}, {6.7f, 0x6563de}, {7.7f, 0x18158e}, {9.0f, 0x000000}};
+    float s = std::round(static_cast<float>(stars) * 100.0f) / 100.0f;
+    if (s < kSpectrum[0].at) return Rgba::hex(kSpectrum[0].hex);
+    for (size_t i = 1; i < std::size(kSpectrum); ++i)
+        if (s < kSpectrum[i].at) {
+            float t = (s - kSpectrum[i - 1].at) / (kSpectrum[i].at - kSpectrum[i - 1].at);
+            return mix(Rgba::hex(kSpectrum[i - 1].hex), Rgba::hex(kSpectrum[i].hex), t);
+        }
+    return Rgba::hex(0x000000);
+}
+
+Rgba starTextColour(double stars) { return stars < 6.5 ? Rgba(0, 0, 0, 0.75f) : Rgba::hex(0xffd966); }
+
+Rgba statusColour(const std::string& s) {
+    if (s == "ranked" || s == "approved") return Rgba::hex(0xb3ff66);
+    if (s == "loved") return Rgba::hex(0xff66ab);
+    if (s == "qualified") return Rgba::hex(0x66ccff);
+    if (s == "pending") return Rgba::hex(0xffd966);
+    if (s == "wip") return Rgba::hex(0xff9966);
+    return Rgba::hex(0x555555); // graveyard and unknown
+}
+
+// A small status pill, right-aligned at x; returns its left edge.
+float statusPill(const std::string& status, float right, float y, float scale) {
+    std::string label = status.empty() ? "unknown" : status;
+    float w = textWidth(label, scale) + 8;
+    roundRect(right - w, y, w, textHeight(scale) + 5, 3, statusColour(status));
+    text(label, right - 4, y + 1, scale, status == "graveyard" || status.empty() ? theme::text : theme::background,
+         Align::Right);
+    return right - w;
+}
+
+// "1.2M", "34.5K", "812".
+std::string shortCount(long long n) {
+    char buf[24];
+    if (n >= 1000000) std::snprintf(buf, sizeof(buf), "%.1fM", n / 1e6);
+    else if (n >= 1000) std::snprintf(buf, sizeof(buf), "%.1fK", n / 1e3);
+    else std::snprintf(buf, sizeof(buf), "%lld", n);
+    return buf;
 }
 
 std::string formatLength(int sec) {
@@ -94,7 +141,7 @@ void BrowseScreen::search(const std::string& query, bool more) {
     std::string error;
     // By pages asked, not sets kept: sets without standard maps are dropped.
     int offset = more ? pagesAsked_ * core::listing::kPageSize : 0;
-    if (!searchJob_.start(core::listing::searchUrl(query, offset), "", kMaxSearchBytes, &error)) {
+    if (!searchJob_.start(core::listing::searchUrl(query, offset, status_, sort_), "", kMaxSearchBytes, &error)) {
         message_ = error;
         return;
     }
@@ -198,6 +245,7 @@ ScreenId BrowseScreen::update(AppContext& ctx, const FrameInput& in) {
     const int n = static_cast<int>(sets_.size());
     bool doSearch = (in.down & KEY_Y) != 0, get = (in.down & KEY_A) != 0, back = (in.down & KEY_B) != 0;
     bool preview = (in.down & KEY_X) != 0;
+    bool nextStatus = (in.down & KEY_L) != 0, nextSort = (in.down & KEY_R) != 0;
     if (n > 0) {
         if (in.repeat & kMenuUp) select(ctx, cursor_ - 1);
         if (in.repeat & kMenuDown) select(ctx, cursor_ + 1);
@@ -206,7 +254,9 @@ ScreenId BrowseScreen::update(AppContext& ctx, const FrameInput& in) {
     }
     if (in.touch.down) {
         float tx = in.touch.x, ty = in.touch.y;
-        if (kSearchButton.contains(tx, ty)) doSearch = true;
+        if (kStatusChip.contains(tx, ty)) nextStatus = true;
+        else if (kSortChip.contains(tx, ty)) nextSort = true;
+        else if (kSearchButton.contains(tx, ty)) doSearch = true;
         else if (kPreviewButton.contains(tx, ty)) preview = true;
         else if (kGetButton.contains(tx, ty)) get = true;
         else if (kBackButton.contains(tx, ty)) back = true;
@@ -227,17 +277,31 @@ ScreenId BrowseScreen::update(AppContext& ctx, const FrameInput& in) {
         leave(ctx);
         return ScreenId::SongSelect;
     }
+    bool restart = false;
     if (doSearch) {
         std::string q;
         if (askText("Search beatmaps (title, artist, mapper)", query_, 100, q, false)) {
             query_ = q;
-            searchJob_.cancel();
-            while (searchJob_.running()) svcSleepThread(5 * 1000 * 1000);
-            searchJob_.takeFinished();
-            message_.clear();
-            search(query_, false);
-            sfx.play("menu-select");
+            restart = true;
         }
+    }
+    if (nextStatus) {
+        using core::listing::StatusFilter;
+        status_ = static_cast<StatusFilter>((static_cast<int>(status_) + 1) % static_cast<int>(StatusFilter::Count));
+        restart = true;
+    }
+    if (nextSort) {
+        using core::listing::SortOrder;
+        sort_ = static_cast<SortOrder>((static_cast<int>(sort_) + 1) % static_cast<int>(SortOrder::Count));
+        restart = true;
+    }
+    if (restart) {
+        searchJob_.cancel();
+        while (searchJob_.running()) svcSleepThread(5 * 1000 * 1000);
+        searchJob_.takeFinished();
+        message_.clear();
+        search(query_, false);
+        sfx.play("menu-select");
     }
     if (preview) {
         previewOn_ = !previewOn_;
@@ -286,18 +350,22 @@ void BrowseScreen::draw(AppContext& ctx) {
     if (!sets_.empty()) {
         const auto& s = sets_[static_cast<size_t>(cursor_)];
         roundRect(10, 34, kTopWidth - 20, 64, 8, Rgba(0, 0, 0, 0.6f));
-        text(ellipsize(s.title, 0.62f, 370), 20, 38, 0.62f, theme::text);
+        text(ellipsize(s.title, 0.62f, 290), 20, 38, 0.62f, theme::text);
         text(ellipsize(s.artist, 0.46f, 370), 20, 60, 0.46f, theme::textDim);
-        char buf[96];
-        std::snprintf(buf, sizeof(buf), "mapped by %s   %s   %.0f bpm   %s", s.creator.c_str(), s.status.c_str(), s.bpm,
+        char buf[128];
+        statusPill(s.status, kTopWidth - 18, 40, 0.4f);
+        std::snprintf(buf, sizeof(buf), "mapped by %s   %s plays   %s favs   %.0f bpm   %s", s.creator.c_str(),
+                      shortCount(s.playCount).c_str(), shortCount(s.favourites).c_str(), s.bpm,
                       formatLength(s.lengthSec).c_str());
         text(ellipsize(buf, 0.4f, 370), 20, 78, 0.4f, theme::textDim);
         float y = 104;
         for (size_t i = 0; i < s.maps.size() && i < 6; ++i) {
             const auto& m = s.maps[i];
             roundRect(10, y, kTopWidth - 20, 17, 5, Rgba(0, 0, 0, 0.55f));
+            // Star rating pill, coloured like lazer's.
             std::snprintf(buf, sizeof(buf), "%.2f*", m.stars);
-            text(buf, 18, y + 1, 0.4f, theme::accentAlt);
+            roundRect(14, y + 2, 50, 13, 6, starColour(m.stars));
+            textCentered(buf, 39, y + 8.5f, 0.38f, starTextColour(m.stars));
             text(ellipsize(m.version, 0.4f, 300), 70, y + 1, 0.4f, theme::text);
             y += 19;
         }
@@ -310,6 +378,7 @@ void BrowseScreen::draw(AppContext& ctx) {
     } else {
         textCentered("Find beatmaps to play", 200, 90, 0.7f, theme::text);
         textCentered("Y: search    A: download    X: preview on/off", 200, 120, 0.45f, theme::textDim);
+        textCentered("L: status filter    R: sort", 200, 140, 0.45f, theme::textDim);
     }
     if (downloading_ >= 0) {
         uint64_t got = downloadJob_.bytes(), total = downloadJob_.total();
@@ -341,25 +410,33 @@ void BrowseScreen::draw(AppContext& ctx) {
         bool sel = static_cast<int>(i) == cursor_;
         roundRect(6, y, 308, kRowH - 2, 6, sel ? theme::surfaceHigh : theme::surface);
         if (sel) rect(6, y + 5, 3, kRowH - 12, theme::accent);
-        text(ellipsize(s.title, 0.45f, 220), 16, y + 2, 0.45f, theme::text);
-        text(ellipsize(s.artist, 0.36f, 220), 16, y + 15, 0.36f, theme::textDim);
+        text(ellipsize(s.title, 0.45f, 190), 16, y + 2, 0.45f, theme::text);
+        text(ellipsize(s.artist + " // " + s.creator, 0.36f, 190), 16, y + 15, 0.36f, theme::textDim);
+        // Right side, like lazer's cards: status and plays, then a dot per difficulty in its star colour.
         const char* tag = nullptr;
         Rgba tagColor = theme::textDim;
         if (s.id == downloading_) tag = "downloading";
         else if (inLibrary(ctx, s.id)) { tag = "in library"; tagColor = theme::great; }
-        if (tag) text(tag, 306, y + 8, 0.38f, tagColor, Align::Right);
-        else {
-            char buf[16];
-            std::snprintf(buf, sizeof(buf), "%d diff%s", static_cast<int>(s.maps.size()), s.maps.size() == 1 ? "" : "s");
-            text(buf, 306, y + 8, 0.38f, theme::textDim, Align::Right);
-        }
+        float pillLeft = statusPill(s.status, 306, y + 2, 0.34f);
+        if (tag) text(tag, pillLeft - 4, y + 2, 0.34f, tagColor, Align::Right);
+        else text(shortCount(s.playCount) + " plays", pillLeft - 4, y + 2, 0.34f, theme::textDim, Align::Right);
+        const size_t dots = std::min<size_t>(s.maps.size(), 14);
+        for (size_t d = 0; d < dots; ++d)
+            circle(306 - 3 - static_cast<float>(dots - 1 - d) * 7, y + 21, 2.8f, starColour(s.maps[d].stars));
+        if (s.maps.size() > dots) text("+", 306 - 3 - dots * 7.0f, y + 15, 0.34f, theme::textDim, Align::Right);
     }
     rect(0, 0, kBottomWidth, kListTop - 2, theme::background); // rows scroll under the header
-    text(query_.empty() ? std::string("All beatmaps") : ellipsize("\"" + query_ + "\"", 0.45f, 220), 10, 5, 0.45f,
+    text(query_.empty() ? std::string("All beatmaps") : ellipsize("\"" + query_ + "\"", 0.45f, 112), 10, 5, 0.45f,
          theme::accent);
+    roundRect(kStatusChip.x, kStatusChip.y, kStatusChip.w, kStatusChip.h, 9, theme::surfaceHigh);
+    textCentered(std::string("L: ") + core::listing::statusFilterName(status_), kStatusChip.x + kStatusChip.w / 2,
+                 kStatusChip.y + kStatusChip.h / 2, 0.36f, theme::text);
+    roundRect(kSortChip.x, kSortChip.y, kSortChip.w, kSortChip.h, 9, theme::surfaceHigh);
+    textCentered(std::string("R: ") + core::listing::sortOrderName(sort_), kSortChip.x + kSortChip.w / 2,
+                 kSortChip.y + kSortChip.h / 2, 0.36f, theme::text);
     if (searchJob_.running()) {
         float a = static_cast<float>(std::fmod(t / 1000.0, 1.0)) * 6.2832f;
-        arc(306, 13, 7, 2, a, 4.2f, theme::accent, 16);
+        arc(130, 12, 6, 2, a, 4.2f, theme::accent, 16);
     }
     rect(0, kFooterY, kBottomWidth, kScreenHeight - kFooterY, Rgba(0, 0, 0, 0.8f));
     button(kSearchButton, "Search (Y)", theme::surfaceHigh, theme::text);

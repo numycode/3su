@@ -109,6 +109,8 @@ private:
     void startMedia(AppContext& ctx);
 
     std::string query_;
+    core::listing::StatusFilter status_ = core::listing::StatusFilter::Leaderboard;
+    core::listing::SortOrder sort_ = core::listing::SortOrder::Plays;
     std::vector<core::listing::RemoteSet> sets_;
     bool endReached_ = false;
     int cursor_ = 0;

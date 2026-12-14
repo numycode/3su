@@ -26,9 +26,33 @@ std::string urlEncode(const std::string& s) {
     return out;
 }
 
-std::string searchUrl(const std::string& query, int offset) {
-    return std::string(kMirrorBase) + "/api/v2/search?query=" + urlEncode(query) +
-           "&limit=" + std::to_string(kPageSize) + "&offset=" + std::to_string(std::max(0, offset)) + "&mode=0";
+const char* statusFilterName(StatusFilter f) {
+    static const char* const names[] = {"leaderboard", "ranked", "loved", "any status"};
+    return names[static_cast<int>(f) % static_cast<int>(StatusFilter::Count)];
+}
+
+const char* sortOrderName(SortOrder s) {
+    static const char* const names[] = {"most played", "relevance", "newest", "favourites"};
+    return names[static_cast<int>(s) % static_cast<int>(SortOrder::Count)];
+}
+
+std::string searchUrl(const std::string& query, int offset, StatusFilter status, SortOrder sort) {
+    std::string url = std::string(kMirrorBase) + "/api/v2/search?query=" + urlEncode(query) +
+                      "&limit=" + std::to_string(kPageSize) + "&offset=" + std::to_string(std::max(0, offset)) +
+                      "&mode=0";
+    switch (sort) {
+    case SortOrder::Plays: url += "&sort=play_count:desc"; break;
+    case SortOrder::Newest: url += "&sort=ranked_date:desc"; break;
+    case SortOrder::Favourites: url += "&sort=favourite_count:desc"; break;
+    default: break; // relevance: the mirror's own order
+    }
+    switch (status) {
+    case StatusFilter::Leaderboard: url += "&status=1&status=2&status=3&status=4"; break;
+    case StatusFilter::Ranked: url += "&status=1&status=2"; break;
+    case StatusFilter::Loved: url += "&status=4"; break;
+    default: break;
+    }
+    return url;
 }
 
 std::string downloadUrl(int setId) { return std::string(kMirrorBase) + "/d/" + std::to_string(setId) + "n"; }
@@ -40,6 +64,22 @@ std::string previewBackgroundUrl(int beatmapId) {
 }
 
 namespace {
+
+// osu!'s numeric "ranked" field, for answers without a "status" string.
+std::string statusFromRanked(double r) {
+    switch (std::isfinite(r) ? static_cast<int>(std::clamp(r, -9.0, 9.0)) : 9) {
+    case -2: return "graveyard";
+    case -1: return "wip";
+    case 0: return "pending";
+    case 1: return "ranked";
+    case 2: return "approved";
+    case 3: return "qualified";
+    case 4: return "loved";
+    default: return "";
+    }
+}
+
+long long toCount(double v) { return std::isfinite(v) && v > 0 ? static_cast<long long>(std::min(v, 1e15)) : 0; }
 
 int toId(double v) { return std::isfinite(v) && v > 0 && v < 2e9 ? static_cast<int>(v) : 0; }
 
@@ -75,7 +115,10 @@ bool parseSearch(const std::string& text, std::vector<RemoteSet>& out) {
         set.artist = clip(s.str("artist"), 200);
         set.creator = clip(s.str("creator"), 60);
         set.status = clip(s.str("status"), 20);
+        if (set.status.empty()) set.status = statusFromRanked(s.num("ranked", 99));
         set.bpm = s.num("bpm");
+        set.playCount = toCount(s.num("play_count"));
+        set.favourites = toCount(s.num("favourite_count"));
         const json::Value* maps = s.get("beatmaps");
         if (!maps || !maps->isArray()) continue;
         for (const json::Value& b : maps->items) {
