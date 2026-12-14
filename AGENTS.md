@@ -109,6 +109,12 @@ container was blocked, so hardware testing is done by numycode on a New 2DS XL.
   health, mods, results, song select with previews, settings.
 - Backgrounds with dim and blur; storyboards (toggle); beatmap video (toggle;
   New 3DS only, Old 3DS falls back to the still background).
+- Storyboard memory: each image is decoded 3 s before its first use, shrunk
+  to its largest drawn size (cap 512), stored as RGB565/RGBA4444, and freed
+  200 ms after its last use, within 12 MB (New) / 6 MB (Old); a seek back
+  rescans. Drawing visits only active sprites (`core::SbActiveSet`). When
+  frames average over 20 ms in play, the video is dropped, then the
+  storyboard stops drawing (samples go on) for the rest of the map.
 - Skins: Argon (default), Argon Pro, Triangles, Classic, and user skins from
   `.osk`. Skin picker with a live preview, per-skin hit sounds.
 - Local multiplayer over UDS: host, scan and join, synchronised start, live
@@ -164,7 +170,7 @@ the binary and a systemd unit (example in `server/README.md`).
 ## Untested on hardware
 
 - Slider ball look and rotation.
-- Storyboards: placement, performance, additive blending, trigger groups. Blur look. The
+- Storyboards: placement, performance (H!GH D!VE lagged before the just-in-time loading; untested since), RGBA4 banding, the frame-time fallback, additive blending, trigger groups. Blur look. The
   4:3 clip of non-widescreen storyboards (GPU scissor, x 40..360).
 - Video: MVD access from the Homebrew Launcher, colour/byte order, scaling
   above 512 px, B-frame order, sync and seeking.

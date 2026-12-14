@@ -146,4 +146,33 @@ void originOffset(SbOrigin o, float& fx, float& fy);
 // storyboard replaces the beatmap background (lazer: ReplacesBackground).
 bool storyboardUsesFile(const Storyboard& sb, const std::string& file);
 
+// --- For drawing on a small screen -------------------------------------------
+
+// Upper bound of the sprite's drawn scale (Scale times VectorScale, trigger
+// commands included), so its image can be kept no bigger than drawn.
+float maxDrawScale(const SbSprite& s);
+
+// One image file and when it is needed: the first start and last end of the
+// sprites (or animation frames) that use it, and the largest scale drawn.
+struct SbImageUse {
+    std::string path; // as written by the first sprite that uses it
+    double first = 0, last = 0;
+    float scale = 1;
+};
+// Sorted by `first`; one entry per file (case-insensitive).
+std::vector<SbImageUse> imageUses(const Storyboard& sb);
+
+// The sprites that can be visible at a time, in file order, kept up to date
+// as time moves forward (only sprites that start or end are touched); a step
+// back of more than 50 ms rebuilds it.
+class SbActiveSet {
+public:
+    const std::vector<uint32_t>& at(const Storyboard& sb, double time);
+
+private:
+    std::vector<uint32_t> byStart_, active_;
+    size_t next_ = 0, built_ = 0; // built_: sprite count byStart_ was made for
+    double last_ = -1e300;
+};
+
 } // namespace core

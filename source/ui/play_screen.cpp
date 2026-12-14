@@ -138,6 +138,9 @@ bool PlayScreen::load(AppContext& ctx, const platform::SongEntry& song, std::str
             video_.open(song.folder + "/" + events.videoPath, events.videoOffset);
     }
     storyboardOn_ = ctx.settings.showStoryboard;
+    lighten_ = 0;
+    frameMs_ = 1000.0 / 60.0;
+    lastFrameTick_ = 0;
     if (storyboardOn_) storyboard_.load(song.folder, text, map_.formatVersion);
     else storyboard_.unload();
     restart(ctx);
@@ -523,7 +526,19 @@ void PlayScreen::draw(AppContext& ctx) {
     float dim = ctx.settings.backgroundDimPercent / 100.0f;
     float target = inBreak ? std::max(0.0f, dim - 0.3f) : dim;
     bgDim_ += (target - bgDim_) * 0.08f;
-    if (storyboardOn_) storyboard_.prepare();
+    // Falling behind 60 fps while the song plays: drop the video, then stop
+    // drawing the storyboard (its samples go on). Gameplay keeps the audio
+    // clock either way; this only spares the CPU and GPU for the rest of the map.
+    if (lastFrameTick_ != 0) frameMs_ += (msSince(lastFrameTick_) - frameMs_) * 0.05;
+    lastFrameTick_ = svcGetSystemTick();
+    if (state_ == State::Playing && now_ > 0 && frameMs_ > 20.0 && lighten_ < 2 && msSince(lightenTick_) > 2000.0 &&
+        (video_.isOpen() || (storyboardOn_ && storyboard_.hasSprites()))) {
+        lighten_ = video_.isOpen() ? 1 : 2; // video first; with none, the storyboard
+        video_.close();
+        lightenTick_ = svcGetSystemTick();
+        frameMs_ = 1000.0 / 60.0;
+    }
+    if (storyboardOn_) storyboard_.prepare(now_);
     video_.update(now_);
     beginTop(theme::background);
     drawHud(ctx);
@@ -703,7 +718,7 @@ void PlayScreen::drawHud(AppContext& ctx) {
     rectGradientV(0, 0, kTopWidth, kScreenHeight, theme::backgroundTop, theme::background);
     // Storyboards draw on the top screen, over the background unless they
     // show it themselves (lazer: ReplacesBackground).
-    const bool sb = storyboardOn_ && storyboard_.hasSprites();
+    const bool sb = storyboardOn_ && lighten_ < 2 && storyboard_.hasSprites();
     if (!(sb && storyboard_.replacesBackground(song_ ? song_->backgroundPath() : std::string())))
         backgrounds().drawTop(bgDim_);
     video_.draw(bgDim_); // over the background, under the storyboard, as in lazer

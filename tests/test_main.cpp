@@ -1151,6 +1151,49 @@ void testEasing() {
     CHECK(std::fabs(core::applyEasing(33, 1.0 / 2.75) - 1.0) < 1e-9); // OutBounce's first landing
 }
 
+void testStoryboardScheduling() {
+    std::printf("storyboard scheduling\n");
+    const char* osb =
+        "[Events]\n"
+        "Sprite,Background,Centre,\"a.png\",0,0\n"
+        " F,0,0,1000,1,1\n"
+        "Sprite,Foreground,Centre,\"B.png\",0,0\n"
+        " S,0,500,1500,0.5,2\n"
+        " V,0,500,1500,1,1,0.5,3\n"
+        "Sprite,Foreground,Centre,\"a.png\",0,0\n"
+        " F,0,2000,3000,1,1\n"
+        "Animation,Foreground,Centre,\"f.png\",0,0,2,100\n"
+        " F,0,200,300,1,1\n";
+    core::Storyboard sb;
+    core::parseStoryboard(osb, sb);
+    core::finalizeStoryboard(sb);
+    CHECK(sb.sprites.size() == 4);
+    if (sb.sprites.size() != 4) return;
+    CHECK(core::maxDrawScale(sb.sprites[0]) == 1.0f && std::fabs(core::maxDrawScale(sb.sprites[1]) - 6.0f) < 1e-4f);
+    auto uses = core::imageUses(sb);
+    CHECK(uses.size() == 4); // a.png, f0.png, f1.png, B.png
+    if (uses.size() == 4) {
+        CHECK(uses[0].path == "a.png" && uses[0].first == 0 && uses[0].last == 3000);
+        CHECK(uses[1].path == "f0.png" && uses[2].path == "f1.png" && uses[3].path == "B.png");
+        CHECK(std::fabs(uses[3].scale - 6.0f) < 1e-4f && uses[3].first == 500);
+    }
+    core::SbActiveSet act;
+    auto ids = [&](double t) { return act.at(sb, t); };
+    CHECK((ids(0) == std::vector<uint32_t>{0}));
+    CHECK((ids(600) == std::vector<uint32_t>{0, 1}));
+    CHECK((ids(1200) == std::vector<uint32_t>{1}));
+    CHECK((ids(1190) == std::vector<uint32_t>{1}));   // small step back: kept as is
+    CHECK((ids(250) == std::vector<uint32_t>{0, 3})); // big step back: rebuilt
+    CHECK((ids(2500) == std::vector<uint32_t>{2}));
+    CHECK(ids(4000).empty());
+
+    core::RgbaImage px{2, 1, {255, 0, 0, 255, 0, 255, 0, 255}};
+    std::vector<uint16_t> t16(64);
+    CHECK(core::tileRgba16(px, 8, 8, t16.data()) && t16[0] == 0xF800 && t16[1] == 0x07E0);
+    px.rgba[3] = 0x80;
+    CHECK(!core::tileRgba16(px, 8, 8, t16.data()) && t16[0] == 0xF008 && t16[1] == 0x0F0F);
+}
+
 void testStoryboard() {
     std::printf("storyboard\n");
     const char* osb =
@@ -1868,6 +1911,7 @@ int main(int argc, char** argv) {
     testTile565();
     testEasing();
     testStoryboard();
+    testStoryboardScheduling();
     testMp4();
     testSkinConfig();
     testMd5();

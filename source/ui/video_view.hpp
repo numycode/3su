@@ -24,6 +24,7 @@ public:
     // True once a frame has been shown and the decoder has not failed.
     bool showing() const { return active_ && hasFrame_ && !player_.failed(); }
     bool failed() const { return active_ && player_.failed(); }
+    bool isOpen() const { return active_; }
     void draw(float dim);
 
 private:

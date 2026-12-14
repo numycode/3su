@@ -4,8 +4,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
-#include <unordered_set>
+#include <cstring>
 
 #include "gfx.hpp"
 #include "image_loader.hpp"
@@ -14,9 +15,11 @@
 namespace ui {
 namespace {
 
-constexpr int kMaxSide = 256;          // texture side cap; the top screen is 400x240
-constexpr size_t kMaxQueued = 4;       // decoded images waiting for upload
+constexpr int kMaxSide = 512;          // texture side cap; the top screen is 400x240
+constexpr size_t kMaxQueued = 6;       // decoded images waiting for upload
 constexpr int kUploadsPerFrame = 3;
+constexpr int kLookaheadMs = 3000;     // load images this long before their first use
+constexpr double kFreeAfterMs = 200;   // free them this long after their last
 constexpr float kScale = 0.5f;         // storyboard pixels (640x480) to top-screen pixels
 constexpr float kOffsetX = (400.0f - 640.0f * kScale) / 2.0f;
 constexpr size_t kMaxSamplesPreloaded = 48;
@@ -81,10 +84,16 @@ void StoryboardView::unload() {
     if (lockInit_) {
         LightLock_Lock(&lock_);
         done_.clear();
+        resident_.clear();
+        queuedBytes_ = 0;
         LightLock_Unlock(&lock_);
     }
     sb_ = core::Storyboard();
+    uses_.clear();
+    active_ = core::SbActiveSet();
     parsed_ = false;
+    restart_ = false;
+    lastPrepare_ = -1e18;
     samplesPreloaded_ = false;
     osuText_.clear();
     sampleIndex_ = 0;
@@ -110,47 +119,74 @@ void StoryboardView::run() {
     }
     if (quit_) return;
     core::finalizeStoryboard(sb);
+    uses_ = core::imageUses(sb);
     sb_ = std::move(sb);
     parsed_ = true;
 
-    // Images in the order they are first shown.
-    std::vector<const core::SbSprite*> order;
-    for (const auto& s : sb_.sprites)
-        if (s.startTime <= s.endTime) order.push_back(&s);
-    std::stable_sort(order.begin(), order.end(),
-                     [](const core::SbSprite* a, const core::SbSprite* b) { return a->startTime < b->startTime; });
-    std::unordered_set<std::string> seen;
-    std::vector<std::string> files;
-    for (const auto* s : order) {
-        int frames = std::max(1, s->frameCount);
-        for (int i = 0; i < frames; ++i) {
-            std::string path = s->frameCount > 0 ? core::animationFramePath(s->path, i) : s->path;
-            if (seen.insert(lower(path)).second) files.push_back(path);
+    const size_t budget = textureBudget();
+    size_t i = 0;
+    while (!quit_) {
+        if (restart_.exchange(false)) i = 0;
+        if (i >= uses_.size()) { // all loaded; stay for a seek back
+            svcSleepThread(20 * 1000 * 1000);
+            continue;
         }
-    }
-
-    for (const std::string& rel : files) {
-        // Wait while the main thread has enough to upload.
-        for (;;) {
-            if (quit_) return;
-            LightLock_Lock(&lock_);
-            size_t queued = done_.size();
-            LightLock_Unlock(&lock_);
-            if (queued < kMaxQueued) break;
+        const core::SbImageUse& u = uses_[i];
+        const int now = playMs_;
+        if (u.last < now) { // already over
+            ++i;
+            continue;
+        }
+        if (u.first > now + kLookaheadMs) { // not needed yet
             svcSleepThread(5 * 1000 * 1000);
+            continue;
+        }
+        const std::string key = lower(u.path);
+        LightLock_Lock(&lock_);
+        bool resident = resident_.count(key) != 0;
+        size_t queued = done_.size(), queuedBytes = queuedBytes_;
+        LightLock_Unlock(&lock_);
+        if (resident) {
+            ++i;
+            continue;
+        }
+        // Wait for room: the main thread uploads, and frees images after their last use.
+        if (queued >= kMaxQueued || textureBytes_ + queuedBytes >= budget) {
+            svcSleepThread(5 * 1000 * 1000);
+            continue;
         }
         Decoded d;
-        d.key = lower(rel);
-        if (rel.find("..") == std::string::npos)
-            d.ok = platform::decodeImageRgba(folder_ + "/" + rel, kMaxSide, d.img, d.w, d.h);
+        d.key = key;
+        d.last = u.last;
+        core::RgbaImage img;
+        if (u.path.find("..") == std::string::npos &&
+            platform::decodeImageRgba(folder_ + "/" + u.path, kMaxSide, img, d.w, d.h) && img.width > 0) {
+            // No bigger than drawn: storyboard pixels times the largest scale, on the top screen.
+            float drawn = std::max(d.w, d.h) * u.scale * kScale;
+            int target = std::clamp(static_cast<int>(std::ceil(drawn)), 8, kMaxSide);
+            if (std::max(img.width, img.height) > target) img = core::shrinkRgba(img, target);
+            d.iw = img.width;
+            d.ih = img.height;
+            d.tw = core::textureSide(img.width);
+            d.th = core::textureSide(img.height);
+            d.tiled.resize(static_cast<size_t>(d.tw) * static_cast<size_t>(d.th));
+            d.opaque = core::tileRgba16(img, d.tw, d.th, d.tiled.data());
+            d.ok = true;
+        }
         LightLock_Lock(&lock_);
+        queuedBytes_ += d.tiled.size() * 2;
+        resident_.insert(key);
         done_.push_back(std::move(d));
         LightLock_Unlock(&lock_);
+        ++i;
     }
 }
 
-void StoryboardView::prepare() {
+void StoryboardView::prepare(double time) {
     if (!thread_ || !lockInit_) return;
+    playMs_ = static_cast<int>(std::clamp(time, -1e9, 1e9));
+    if (time < lastPrepare_ - 500.0) restart_ = true; // a seek back (restart): images may be needed again
+    lastPrepare_ = time;
     if (parsed_ && !samplesPreloaded_) {
         // Load the storyboard's samples now, not in the middle of the song.
         samplesPreloaded_ = true;
@@ -159,6 +195,19 @@ void StoryboardView::prepare() {
             if (seen.size() < kMaxSamplesPreloaded && seen.insert(lower(s.path)).second)
                 platform::Sfx::get().preloadBeatmapFile(s.path);
     }
+    // Free images whose last use is over.
+    for (auto it = textures_.begin(); it != textures_.end();) {
+        if (it->second.last >= time - kFreeAfterMs) {
+            ++it;
+            continue;
+        }
+        if (it->second.ok) C3D_TexDelete(&it->second.tex);
+        textureBytes_ -= it->second.bytes;
+        LightLock_Lock(&lock_);
+        resident_.erase(it->first);
+        LightLock_Unlock(&lock_);
+        it = textures_.erase(it);
+    }
     for (int n = 0; n < kUploadsPerFrame; ++n) {
         Decoded d;
         LightLock_Lock(&lock_);
@@ -166,26 +215,27 @@ void StoryboardView::prepare() {
         if (have) {
             d = std::move(done_.front());
             done_.erase(done_.begin());
+            queuedBytes_ -= d.tiled.size() * 2;
         }
         LightLock_Unlock(&lock_);
         if (!have) break;
         Tex& t = textures_[d.key];
-        if (!d.ok || d.img.width <= 0) continue;
-        int tw = core::textureSide(d.img.width), th = core::textureSide(d.img.height);
-        size_t bytes = static_cast<size_t>(tw) * static_cast<size_t>(th) * 4;
-        if (textureBytes_ + bytes > textureBudget()) continue; // over budget: this image stays hidden
-        if (!C3D_TexInit(&t.tex, static_cast<u16>(tw), static_cast<u16>(th), GPU_RGBA8)) continue;
-        core::tileRgba8(d.img, tw, th, static_cast<uint32_t*>(t.tex.data));
+        t.last = d.last; // a failed image stays as a placeholder until then, so it is not retried
+        if (!d.ok) continue;
+        if (!C3D_TexInit(&t.tex, static_cast<u16>(d.tw), static_cast<u16>(d.th), d.opaque ? GPU_RGB565 : GPU_RGBA4))
+            continue;
+        std::memcpy(t.tex.data, d.tiled.data(), d.tiled.size() * 2);
         C3D_TexFlush(&t.tex);
         C3D_TexSetFilter(&t.tex, GPU_LINEAR, GPU_LINEAR);
         C3D_TexSetWrap(&t.tex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
-        t.sub = {static_cast<u16>(d.img.width), static_cast<u16>(d.img.height), 0.0f, 1.0f,
-                 static_cast<float>(d.img.width) / static_cast<float>(tw),
-                 1.0f - static_cast<float>(d.img.height) / static_cast<float>(th)};
+        t.sub = {static_cast<u16>(d.iw), static_cast<u16>(d.ih), 0.0f, 1.0f,
+                 static_cast<float>(d.iw) / static_cast<float>(d.tw),
+                 1.0f - static_cast<float>(d.ih) / static_cast<float>(d.th)};
         t.w = static_cast<float>(d.w);
         t.h = static_cast<float>(d.h);
+        t.bytes = d.tiled.size() * 2;
         t.ok = true;
-        textureBytes_ += bytes;
+        textureBytes_ += t.bytes;
     }
 }
 
@@ -240,8 +290,10 @@ void StoryboardView::drawRange(double time, bool passing, float dim, bool overla
     if (!parsed_) return;
     const float k = 1.0f - std::clamp(dim, 0.0f, 1.0f);
     bool additive = false;
+    const std::vector<uint32_t>& active = active_.at(sb_, time);
     auto drawLayer = [&](core::SbLayer layer) {
-        for (const core::SbSprite& s : sb_.sprites) {
+        for (uint32_t index : active) {
+            const core::SbSprite& s = sb_.sprites[index];
             if (s.layer != layer || time < s.startTime || time > s.endTime) continue;
             if (vertexBudgetLeft() < 12) return;
             core::SbState st = core::evaluate(s, time);

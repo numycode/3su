@@ -215,6 +215,9 @@ private:
     StoryboardView storyboard_;
     VideoView video_;
     bool storyboardOn_ = false;
+    int lighten_ = 0;            // 1: video dropped, 2: storyboard not drawn either (frames ran long)
+    double frameMs_ = 16.7;      // smoothed frame time
+    u64 lastFrameTick_ = 0, lightenTick_ = 0;
     bool passing() const;
     u64 loadTick_ = 0;
     int retries_ = 0;

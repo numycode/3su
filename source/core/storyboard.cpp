@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <limits>
+#include <unordered_map>
 
 #include "easing.hpp"
 #include "hitsounds.hpp"
@@ -655,6 +656,78 @@ bool storyboardUsesFile(const Storyboard& sb, const std::string& file) {
     for (const SbSprite& s : sb.sprites)
         if (lower(s.path) == want) return true;
     return false;
+}
+
+float maxDrawScale(const SbSprite& s) {
+    bool hasScale = false, hasVec = false;
+    float scale = 0, vec = 0;
+    auto scan = [&](const SbTracks& t) {
+        for (const auto& c : t.scale.cmds) {
+            hasScale = true;
+            scale = std::max({scale, std::fabs(c.from), std::fabs(c.to)});
+        }
+        for (const auto& c : t.vscale.cmds) {
+            hasVec = true;
+            vec = std::max({vec, std::fabs(c.from.x), std::fabs(c.from.y), std::fabs(c.to.x), std::fabs(c.to.y)});
+        }
+    };
+    scan(s.tracks);
+    for (const auto& trig : s.triggers) scan(trig.tracks);
+    float m = (hasScale ? scale : 1.0f) * (hasVec ? vec : 1.0f);
+    return std::isfinite(m) ? std::min(m, 64.0f) : 64.0f;
+}
+
+std::vector<SbImageUse> imageUses(const Storyboard& sb) {
+    std::vector<SbImageUse> out;
+    std::unordered_map<std::string, size_t> index;
+    auto add = [&](const std::string& path, const SbSprite& s, float scale) {
+        auto [it, isNew] = index.emplace(lower(path), out.size());
+        if (isNew) {
+            out.push_back({path, s.startTime, s.endTime, scale});
+            return;
+        }
+        SbImageUse& u = out[it->second];
+        u.first = std::min(u.first, s.startTime);
+        u.last = std::max(u.last, s.endTime);
+        u.scale = std::max(u.scale, scale);
+    };
+    for (const SbSprite& s : sb.sprites) {
+        if (s.startTime > s.endTime) continue;
+        float scale = maxDrawScale(s);
+        if (s.frameCount > 0)
+            for (int i = 0; i < s.frameCount; ++i) add(animationFramePath(s.path, i), s, scale);
+        else
+            add(s.path, s, scale);
+    }
+    std::stable_sort(out.begin(), out.end(), [](const SbImageUse& a, const SbImageUse& b) { return a.first < b.first; });
+    return out;
+}
+
+const std::vector<uint32_t>& SbActiveSet::at(const Storyboard& sb, double time) {
+    const size_t n = sb.sprites.size();
+    if (built_ != n) {
+        byStart_.clear();
+        for (uint32_t i = 0; i < n; ++i)
+            if (sb.sprites[i].startTime <= sb.sprites[i].endTime) byStart_.push_back(i);
+        std::stable_sort(byStart_.begin(), byStart_.end(),
+                         [&](uint32_t a, uint32_t b) { return sb.sprites[a].startTime < sb.sprites[b].startTime; });
+        built_ = n;
+        last_ = 1e300; // force the rebuild below
+    }
+    if (time < last_ - 50.0) {
+        active_.clear();
+        next_ = 0;
+        last_ = time;
+    } else {
+        last_ = std::max(last_, time);
+    }
+    while (next_ < byStart_.size() && sb.sprites[byStart_[next_]].startTime <= time) {
+        uint32_t i = byStart_[next_++];
+        if (sb.sprites[i].endTime >= time) active_.insert(std::lower_bound(active_.begin(), active_.end(), i), i);
+    }
+    active_.erase(std::remove_if(active_.begin(), active_.end(), [&](uint32_t i) { return sb.sprites[i].endTime < time; }),
+                  active_.end());
+    return active_;
 }
 
 } // namespace core

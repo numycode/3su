@@ -56,4 +56,8 @@ int textureSide(int n);
 // RGBA8 in tiled order; each texel's bytes are A, B, G, R in memory.
 void tileRgba8(const RgbaImage& img, int texW, int texH, uint32_t* out);
 
+// Half the memory: RGB565 when every pixel is opaque (returns true), else
+// RGBA4444 (returns false), in tiled order. For GPU_RGB565 / GPU_RGBA4.
+bool tileRgba16(const RgbaImage& img, int texW, int texH, uint16_t* out);
+
 } // namespace core

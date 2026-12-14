@@ -145,6 +145,21 @@ void tileRgba8(const RgbaImage& img, int texW, int texH, uint32_t* out) {
     }
 }
 
+bool tileRgba16(const RgbaImage& img, int texW, int texH, uint16_t* out) {
+    std::fill(out, out + static_cast<size_t>(texW) * static_cast<size_t>(texH), uint16_t{0});
+    bool opaque = true;
+    for (size_t i = 3; i < img.rgba.size() && opaque; i += 4) opaque = img.rgba[i] == 255;
+    int w = std::min(img.width, texW), h = std::min(img.height, texH);
+    for (int y = 0; y < h; ++y) {
+        const uint8_t* p = &img.rgba[static_cast<size_t>(y) * static_cast<size_t>(img.width) * 4];
+        for (int x = 0; x < w; ++x, p += 4)
+            out[tiledIndex(x, y, texW)] =
+                opaque ? static_cast<uint16_t>(((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3))
+                       : static_cast<uint16_t>(((p[0] >> 4) << 12) | ((p[1] >> 4) << 8) | ((p[2] >> 4) << 4) | (p[3] >> 4));
+    }
+    return opaque;
+}
+
 void bleedTransparent(RgbaImage& img, int passes) {
     const int w = img.width, h = img.height;
     std::vector<uint8_t> filled(static_cast<size_t>(w) * static_cast<size_t>(h));
