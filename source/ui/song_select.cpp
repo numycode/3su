@@ -30,6 +30,7 @@ struct Box {
 // Bottom screen: carousel above the footer.
 constexpr float kCarouselBottom = 204.0f;
 constexpr float kSearchBarH = 22.0f; // the search and sort bar over the carousel's top
+constexpr float kClearChipX = 172.0f; // "B: clear" chip, shown while searching
 // Sort keys for a set, from its first difficulty (lazer's carousel sort modes).
 const char* const kSortNames[] = {"folder", "title", "artist", "mapper", "bpm", "length"};
 constexpr int kSortCount = 6;
@@ -183,6 +184,12 @@ void SongSelectScreen::applySearch(AppContext& ctx) {
     if (!shown_[static_cast<size_t>(ctx.selected)]) selectSet(ctx, first);
 }
 
+void SongSelectScreen::clearSearch() {
+    search_.clear();
+    shown_.clear();
+    platform::Sfx::get().play("menu-back");
+}
+
 void SongSelectScreen::askSearch(AppContext& ctx) {
     std::string typed;
     if (!askText("Search (title, artist, mapper, difficulty, tags)", search_, 60, typed, false)) return;
@@ -308,7 +315,9 @@ ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
         dragging_ = false;
         return ScreenId::SongSelect;
     }
-    if (ctx.multiPick) {
+    if ((in.down & KEY_B) && !search_.empty()) {
+        clearSearch(); // B first clears an active search, as Esc does in lazer
+    } else if (ctx.multiPick) {
         // Choosing the room's map: B goes back to the room.
         if (in.down & (KEY_B | KEY_START)) return ScreenId::Lobby;
     } else {
@@ -363,6 +372,8 @@ ScreenId SongSelectScreen::update(AppContext& ctx, const FrameInput& in) {
                 ctx.settings.songSort = (ctx.settings.songSort + 1) % kSortCount;
                 sortLibrary(ctx);
                 platform::Sfx::get().play("menu-select");
+            } else if (tx >= kClearChipX && !search_.empty()) {
+                clearSearch();
             } else {
                 askSearch(ctx);
             }
@@ -455,14 +466,16 @@ void SongSelectScreen::draw(AppContext& ctx) {
     text(buf, 392, 4, 0.42f, theme::textDim, Align::Right);
 
     if (songs.empty()) {
-        textCentered("No beatmaps found", 200, 90, 0.8f, theme::text);
-        textCentered("Put .osz files or beatmap folders in", 200, 125, 0.5f, theme::textDim);
-        textCentered("sdmc:/3ds/3su/songs/", 200, 145, 0.5f, theme::accent);
-        textCentered(".osz files are imported when 3su starts", 200, 165, 0.42f, theme::textDim);
-        textCentered("or tap Get to download some", 200, 178, 0.42f, theme::accentAlt);
+        textCentered("No beatmaps found", 200, 70, 0.8f, theme::text);
+        textCentered("Put .osz files or beatmap folders in", 200, 100, 0.5f, theme::textDim);
+        textCentered(std::string(platform::kSongsDir) + "/", 200, 120, 0.5f, theme::accent);
+        textCentered(".osz files are imported when 3su starts", 200, 140, 0.42f, theme::textDim);
+        textCentered("Skins (.osk) go in", 200, 158, 0.42f, theme::textDim);
+        textCentered(std::string(platform::kSkinsDir) + "/", 200, 172, 0.42f, theme::accent);
+        textCentered("or tap Get to download beatmaps", 200, 190, 0.42f, theme::accentAlt);
         if (ctx.library.archives > 0) {
             std::snprintf(buf, sizeof(buf), "%d .osz file(s) were not imported (see below)", ctx.library.archives);
-            textCentered(buf, 200, 190, 0.42f, theme::meh);
+            textCentered(buf, 200, 206, 0.42f, theme::meh);
         }
     } else {
         const auto& s = songs[static_cast<size_t>(ctx.selected)];
@@ -609,7 +622,9 @@ void SongSelectScreen::draw(AppContext& ctx) {
         for (uint8_t v : shown_) count += v;
         char found[24];
         std::snprintf(found, sizeof(found), "  (%d)", count);
-        text(ellipsize("search: " + search_, 0.42f, 170) + found, 8, 4, 0.42f, theme::accentAlt);
+        text(ellipsize("search: " + search_, 0.42f, 120) + found, 8, 4, 0.42f, theme::accentAlt);
+        roundRect(kClearChipX, 3, 56, 16, 8, theme::surfaceHigh);
+        textCentered("B: clear", kClearChipX + 28, 11, 0.4f, theme::text);
     }
     roundRect(232, 3, 84, 16, 8, theme::surface);
     textCentered(std::string("sort: ") + kSortNames[std::clamp(ctx.settings.songSort, 0, kSortCount - 1)], 274, 11,

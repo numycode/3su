@@ -143,6 +143,7 @@ private:
     int step(const AppContext& ctx, int from, int dir) const; // next shown song, -1 at the end
     void applySearch(AppContext& ctx);
     void askSearch(AppContext& ctx);
+    void clearSearch();
     void sortLibrary(AppContext& ctx);
     std::string search_;
     std::vector<uint8_t> shown_; // per song: passes the search (empty: no search)

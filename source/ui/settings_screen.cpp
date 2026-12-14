@@ -297,6 +297,9 @@ void SettingsScreen::draw(AppContext& ctx) {
     rect(0, 0, kTopWidth, 26, Rgba::hex(0x101117, 0.92f));
     text("3su", 10, 3, 0.62f, theme::accent);
     text("settings", 46, 7, 0.45f, theme::textDim);
+    // Where files go on the SD card (the .cia gives no other hint).
+    text(std::string("beatmaps (.osz): ") + platform::kSongsDir + "/", 392, 1, 0.36f, theme::textDim, Align::Right);
+    text(std::string("skins (.osk): ") + platform::kSkinsDir + "/", 392, 13, 0.36f, theme::textDim, Align::Right);
     const Item& item = kItems[cursor_];
     text(item.section, 16, 40, 0.5f, theme::accentAlt);
     text(item.label, 16, 58, 0.75f, theme::text);

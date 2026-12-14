@@ -80,7 +80,8 @@ The 3DS Makefile builds `source source/core source/platform source/ui`;
 `server/` is host-only. CMake builds `3su_core` plus the tests and, on Unix,
 `3su-relay`.
 
-SD paths: `sdmc:/3ds/3su/` holds `songs/` (drop `.osz` here), `skins/`
+SD paths (shown on the empty song select and in the Settings header):
+`sdmc:/3ds/3su/` holds `songs/` (drop `.osz` here), `skins/`
 (`.osk` here; imported to `skins/imported`), `skin/` (Classic override
 sprites), `settings.ini` and `records.tsv` (best score and offset per map,
 keyed by the `.osu` path inside `songs/`; renaming a folder loses them).
@@ -208,7 +209,7 @@ the binary and a systemd unit (example in `server/README.md`).
   rate). Untested on hardware: CPU cost on an Old 3DS, sound quality, and
   sync (the stretched position is the nominal one, off by up to ~10 ms).
 - Song select search (Y or the top bar; a filter, so navigation skips
-  hidden maps) and sort (tap "sort"; `song_sort` in settings.ini, re-applied
+  hidden maps; B or the "B: clear" chip clears it before B leaves) and sort (tap "sort"; `song_sort` in settings.ini, re-applied
   on every enter). Y no longer picks a random set; the Random button does.
 - Not done: star rating (a port of lazer's difficulty calculator needs
   reference values to check against), touch alignment, the PC packer tool.
